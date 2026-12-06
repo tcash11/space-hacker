@@ -1,0 +1,1660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Space Hacker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  /* Design plan: one neon night world. The canvas is the whole screen (LA parking lot or the
+     bank vault), and small glass panels float on top of it for menus. Single dark theme on purpose. */
+  :root {
+    color-scheme: dark;
+    --night: #0d0620;
+    --panel: #170d33;
+    --panel-edge: #3b2a6e;
+    --ink: #f6f0ff;
+    --muted: #b3a6d6;
+    --pink: #ff3d9a;
+    --cyan: #2ff3e0;
+    --gold: #ffc94d;
+    --danger: #ff5a5a;
+    --font-display: "Bungee", "Arial Black", Impact, sans-serif;
+    --font-body: "Chakra Petch", "Trebuchet MS", system-ui, sans-serif;
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--night); color: var(--ink); font-family: var(--font-body); font-weight: 500;
+    overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; border: 0; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+
+  #gameCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  /* Each screen is shown or hidden by the data-screen attribute that JavaScript sets on <body>. */
+  .screen-layer { display: none; }
+  body[data-screen="title"] #titleScreen { display: flex; }
+  body[data-screen="hideout"] #hideoutHud, body[data-screen="hideout"] #hideoutPanel { display: flex; }
+  body[data-screen="hack"] #hackHud, body[data-screen="result"] #hackHud { display: block; }
+
+  .big-button {
+    font-family: var(--font-display); font-size: 1.25rem; letter-spacing: 0.04em; color: #1a0520;
+    background: linear-gradient(180deg, #ffe08a, var(--gold)); padding: 14px 34px; border-radius: 14px;
+    box-shadow: 0 5px 0 #b37a00, 0 0 26px rgba(255, 201, 77, 0.55);
+  }
+  .big-button:active { transform: translateY(3px); box-shadow: 0 2px 0 #b37a00, 0 0 18px rgba(255, 201, 77, 0.5); }
+</style>
+</head>
+<body data-screen="title">
+
+<canvas id="gameCanvas" aria-label="Space Hacker game screen"></canvas>
+
+<!-- ============================ TITLE SCREEN ============================ -->
+<style>
+  #titleScreen {
+    position: absolute; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    padding: 24px 20px; text-align: center; overflow-y: auto;
+    background: linear-gradient(180deg, rgba(13, 6, 32, 0.25) 0%, rgba(13, 6, 32, 0.82) 62%, rgba(13, 6, 32, 0.95) 100%);
+  }
+  #titleScreen h1 {
+    font-family: var(--font-display); font-weight: 400; margin: 0; line-height: 0.95; text-wrap: balance;
+    font-size: clamp(2.6rem, 13vw, 5.5rem); color: var(--cyan);
+    text-shadow: 0 0 18px rgba(47, 243, 224, 0.8), 4px 4px 0 var(--pink);
+  }
+  .title-where { font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); font-size: 0.85rem; margin: 0; }
+  .title-story { max-width: 30ch; margin: 0; font-size: 1.08rem; line-height: 1.45; color: var(--ink); }
+  .title-credit { margin: 0; color: var(--muted); font-size: 0.85rem; }
+  .name-row { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .name-row label { font-size: 0.75rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+  #hackerNameInput {
+    font-family: var(--font-body); font-weight: 700; font-size: 1.05rem; text-align: center; color: var(--ink);
+    background: rgba(23, 13, 51, 0.9); border: 2px solid var(--panel-edge); border-radius: 10px; padding: 9px 12px; width: 210px;
+    user-select: text; -webkit-user-select: text;
+  }
+</style>
+<div id="titleScreen" class="screen-layer">
+  <p class="title-where">Los Angeles &middot; Year 1,002,026</p>
+  <h1>SPACE<br>HACKER</h1>
+  <p class="title-story">You are a space hacker robbing digital banks and building your hideout with the money. Your hideout is in a parking lot in LA, 1000 thousand years from now.</p>
+  <div class="name-row">
+    <label for="hackerNameInput">Your hacker name</label>
+    <input id="hackerNameInput" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Type a name">
+  </div>
+  <button id="playButton" class="big-button" type="button">PLAY</button>
+  <p id="titleCredit" class="title-credit"></p>
+</div>
+
+<!-- ============================ HIDEOUT SCREEN ============================ -->
+<style>
+  #hideoutHud { position: absolute; top: 12px; left: 12px; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
+  .money-pill {
+    display: flex; align-items: center; gap: 8px; padding: 7px 16px 7px 9px; border-radius: 999px;
+    background: rgba(13, 6, 32, 0.78); border: 2px solid var(--gold);
+    font-family: var(--font-display); font-size: 1.35rem; color: var(--gold); font-variant-numeric: tabular-nums;
+  }
+  .coin-dot { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c4, var(--gold) 55%, #b37a00); flex: none; }
+  .hideout-name { padding: 4px 12px; border-radius: 999px; background: rgba(13, 6, 32, 0.7); font-size: 0.82rem; font-weight: 700; color: var(--cyan); letter-spacing: 0.06em; }
+
+  /* Phone held upright: the panel is the bottom half. Sideways or desktop: it docks on the right. */
+  #hideoutPanel {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 52%; flex-direction: column;
+    background: linear-gradient(180deg, rgba(23, 13, 51, 0.97), rgba(13, 6, 32, 0.99));
+    border-top: 3px solid var(--pink); box-shadow: 0 -8px 30px rgba(255, 61, 154, 0.25);
+  }
+  @media (orientation: landscape) and (min-width: 700px) {
+    #hideoutPanel { left: auto; top: 0; height: auto; width: min(430px, 44%); border-top: 0; border-left: 3px solid var(--pink); box-shadow: -8px 0 30px rgba(255, 61, 154, 0.25); }
+  }
+  .panel-tabs { display: flex; gap: 8px; padding: 10px 12px 8px; align-items: center; flex: none; }
+  .tab-button {
+    flex: 1; font-family: var(--font-display); font-size: 0.95rem; padding: 10px 6px; border-radius: 10px;
+    background: #24164d; color: var(--muted); border: 2px solid transparent;
+  }
+  .tab-button[aria-selected="true"] { background: var(--pink); color: #1a0520; box-shadow: 0 0 18px rgba(255, 61, 154, 0.5); }
+  .icon-button { flex: none; width: 42px; height: 42px; border-radius: 10px; background: #24164d; font-size: 1.15rem; }
+  .panel-list { flex: 1; overflow-y: auto; padding: 4px 12px 18px; display: flex; flex-direction: column; gap: 8px; -webkit-overflow-scrolling: touch; }
+  .list-heading { margin: 8px 2px 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.2em; color: var(--muted); }
+
+  .card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: #1f1344; border: 2px solid var(--panel-edge); }
+  .card.is-locked { opacity: 0.55; }
+  .card-emoji { font-size: 2rem; width: 44px; text-align: center; flex: none; line-height: 1; }
+  .card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .card-name { font-weight: 700; font-size: 1rem; line-height: 1.2; }
+  .card-detail { font-size: 0.82rem; color: var(--muted); line-height: 1.3; }
+  .card-detail strong { color: var(--gold); font-weight: 700; }
+  .level-pips { display: flex; gap: 4px; margin-top: 3px; }
+  .level-pip { width: 14px; height: 5px; border-radius: 3px; background: #3b2a6e; }
+  .level-pip.is-filled { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+  .danger-dots { color: var(--danger); letter-spacing: 2px; font-size: 0.7rem; }
+  .card-action {
+    flex: none; font-family: var(--font-display); font-size: 0.9rem; padding: 10px 12px; border-radius: 10px; min-width: 82px;
+    background: var(--gold); color: #1a0520; box-shadow: 0 3px 0 #b37a00; font-variant-numeric: tabular-nums;
+  }
+  .card-action.is-hack { background: var(--pink); box-shadow: 0 3px 0 #a3125a; }
+  .card-action:active { transform: translateY(2px); }
+  .card-action:disabled { background: #33255e; color: var(--muted); box-shadow: none; cursor: default; transform: none; }
+</style>
+<div id="hideoutHud" class="screen-layer">
+  <div class="money-pill"><span class="coin-dot"></span><span id="moneyText">$0</span></div>
+  <div id="hideoutNameText" class="hideout-name"></div>
+</div>
+<div id="hideoutPanel" class="screen-layer">
+  <div class="panel-tabs" role="tablist">
+    <button id="tabBanks" class="tab-button" type="button" role="tab" aria-selected="true">HACK A BANK</button>
+    <button id="tabBuild" class="tab-button" type="button" role="tab" aria-selected="false">BUILD</button>
+    <button id="soundButton" class="icon-button" type="button" aria-label="Sound on or off">🔊</button>
+    <button id="settingsButton" class="icon-button" type="button" aria-label="Settings">⚙️</button>
+  </div>
+  <div id="panelList" class="panel-list"></div>
+</div>
+
+<!-- ============================ HACK SCREEN HUD ============================ -->
+<style>
+  #hackHud { position: absolute; top: 0; left: 0; right: 0; padding: 8px 12px 0; pointer-events: none; }
+  .hack-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #shieldHearts { font-size: 1.35rem; letter-spacing: 2px; color: var(--pink); text-shadow: 0 0 8px rgba(255, 61, 154, 0.8); white-space: nowrap; }
+  #shieldHearts .is-lost { color: #3b2a6e; text-shadow: none; }
+  .hack-loot { font-family: var(--font-display); color: var(--gold); font-size: 1.2rem; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.1; }
+  .hack-loot small { display: block; font-family: var(--font-body); font-weight: 700; font-size: 0.72rem; color: var(--ink); letter-spacing: 0.08em; }
+  #bailButton { pointer-events: auto; background: #24164d; border: 2px solid var(--panel-edge); border-radius: 9px; padding: 7px 10px; font-weight: 700; font-size: 0.75rem; letter-spacing: 0.08em; }
+  .trace-track { margin-top: 6px; height: 14px; border-radius: 7px; background: #24164d; border: 2px solid var(--panel-edge); overflow: hidden; position: relative; }
+  #traceFill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--cyan), var(--gold) 55%, var(--danger)); }
+  .trace-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.2em; color: var(--ink); text-shadow: 0 1px 2px #000; }
+  #hackHint {
+    position: absolute; left: 50%; top: 42vh; transform: translate(-50%, -50%); width: min(86vw, 380px); text-align: center;
+    background: rgba(13, 6, 32, 0.86); border: 2px solid var(--cyan); border-radius: 14px; padding: 14px 16px; font-size: 1rem; line-height: 1.45; display: none;
+  }
+  #hackHint strong { color: var(--gold); }
+</style>
+<div id="hackHud" class="screen-layer">
+  <div class="hack-row">
+    <div id="shieldHearts" aria-label="Shields left"></div>
+    <div class="hack-loot"><span id="hackLootText">$0</span><small id="hackCoinCountText">0 / 0 COINS</small></div>
+    <button id="bailButton" type="button">BAIL OUT</button>
+  </div>
+  <div class="trace-track"><div id="traceFill"></div><div class="trace-label">SECURITY TRACE</div></div>
+  <div id="hackHint"></div>
+</div>
+
+<!-- ============================ POP-UP WINDOWS ============================ -->
+<style>
+  .modal-backdrop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(13, 6, 32, 0.72); }
+  .modal-backdrop.is-open { display: flex; }
+  .modal-box {
+    width: min(92vw, 380px); max-height: 90%; overflow-y: auto; background: var(--panel); border: 3px solid var(--cyan); border-radius: 18px;
+    padding: 22px 20px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center;
+    box-shadow: 0 0 40px rgba(47, 243, 224, 0.35);
+  }
+  .modal-box h2 { font-family: var(--font-display); font-weight: 400; margin: 0; font-size: 1.7rem; line-height: 1.05; color: var(--cyan); text-wrap: balance; }
+  .modal-box.is-bad { border-color: var(--danger); box-shadow: 0 0 40px rgba(255, 90, 90, 0.35); }
+  .modal-box.is-bad h2 { color: var(--danger); }
+  .modal-box p { margin: 0; line-height: 1.4; color: var(--ink); }
+  .result-lines { width: 100%; display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
+  .result-line { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+  .result-line.is-total { border-top: 2px solid var(--panel-edge); padding-top: 8px; color: var(--gold); font-family: var(--font-display); font-size: 1.3rem; }
+  .plain-button { background: #24164d; border: 2px solid var(--panel-edge); border-radius: 10px; padding: 10px 16px; font-weight: 700; width: 100%; }
+  .plain-button.is-danger { border-color: var(--danger); color: var(--danger); }
+</style>
+<div id="resultModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+  <div id="resultBox" class="modal-box">
+    <h2 id="resultTitle"></h2>
+    <p id="resultMessage"></p>
+    <div id="resultLines" class="result-lines"></div>
+    <button id="resultContinueButton" class="big-button" type="button">BACK TO HIDEOUT</button>
+  </div>
+</div>
+<div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal-box">
+    <h2 id="settingsTitle">SETTINGS</h2>
+    <div id="statsLines" class="result-lines"></div>
+    <button id="resetButton" class="plain-button is-danger" type="button">Erase my game and start over</button>
+    <button id="settingsCloseButton" class="plain-button" type="button">Close</button>
+  </div>
+</div>
+<div id="winModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+  <div class="modal-box">
+    <h2 id="winTitle">ULTIMATE HIDEOUT!</h2>
+    <p>You bought the Getaway Rocket for 1000 thousand dollars. Your parking lot is now the coolest hideout in the galaxy.</p>
+    <p>You can keep hacking banks for as long as you want.</p>
+    <button id="winCloseButton" class="big-button" type="button">AWESOME</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* =====================================================================================
+   SPACE HACKER
+   Original game idea: a handwritten page that says
+   "You are a space hacker robbing digital banks, building your hide out with your money.
+    Your hide out is in a parking lot in LA in 1000 thousand years."
+
+   HOW THIS FILE IS ORGANIZED (top to bottom):
+     1. GAME SETTINGS  <- the fun part to edit: banks, prices, upgrades, speeds
+     2. Save data (remembers money and upgrades in the browser)
+     3. Sound effects
+     4. Hideout screen (the parking lot scene, the bank list, the build shop)
+     5. Hack mini-game (the vault you fly around in)
+     6. Main loop and startup
+
+   Everything is plain JavaScript in one file on purpose, so it can be hosted anywhere
+   (GitHub Pages, Netlify, a USB stick) with zero build step.
+   ===================================================================================== */
+
+/* -------------------------------------------------------------------------------------
+   1. GAME SETTINGS
+   ------------------------------------------------------------------------------------- */
+
+// Turn this off to silence the console. Left on by default so every important event
+// (purchases, hack results, saves) can be traced in the browser dev tools.
+const DEBUG_LOGGING_ENABLED = true;
+
+// Put the game designer's name here and it shows up on the title screen.
+// Left empty by default so a kid's name is never published by accident.
+const GAME_IDEA_CREDIT_NAME = '';
+
+// Changing this key starts everyone on a fresh save. Bump the number if the save format changes.
+const SAVE_STORAGE_KEY = 'spaceHackerSave_v1';
+
+const STARTING_MONEY = 0;
+const BASE_PLAYER_SPEED_UNITS_PER_SECOND = 5.2;
+const BASE_SHIELD_COUNT = 3;
+const GEMS_PER_BANK = 2;                 // Gems are the big prizes. Each one is worth several coins.
+const GEM_VALUE_MULTIPLIER = 5;
+const CLEAN_SWEEP_BONUS_FRACTION = 0.5;  // Grab every coin and gem, then escape: +50% loot.
+const BUSTED_LOOT_KEPT_FRACTION = 0.5;   // Getting caught never takes saved money. It only halves this run's loot.
+const EXIT_OPENS_AT_COLLECTED_FRACTION = 0.5;
+
+// Each bank is one level of the hack mini-game. Add a new object to add a new bank.
+// requiredHideoutLevel: 0 = Cardboard Box, 1 = Tent, 2 = Hacker Van, and so on.
+const BANK_LIST = [
+  { id: 'pluto',     name: 'Piggy Bank of Pluto',    emoji: '🐷', tagline: 'Tiny, cold, and barely guarded.',       requiredHideoutLevel: 0, coinCount: 10, coinValue: 10,   bouncerBotCount: 2, chaserBotCount: 0, botSpeed: 1.9, traceSeconds: 45 },
+  { id: 'moon',      name: 'Moon Credit Union',      emoji: '🌙', tagline: 'Low gravity. Bouncy guards.',           requiredHideoutLevel: 1, coinCount: 12, coinValue: 30,   bouncerBotCount: 3, chaserBotCount: 0, botSpeed: 2.6, traceSeconds: 40 },
+  { id: 'mars',      name: 'Mars Mega Bank',         emoji: '🔴', tagline: 'First bank with a hunter bot.',         requiredHideoutLevel: 2, coinCount: 14, coinValue: 100,  bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.0, traceSeconds: 42 },
+  { id: 'saturn',    name: 'Saturn Savings & Rings', emoji: '🪐', tagline: 'Rings of lasers. Okay, just more bots.', requiredHideoutLevel: 3, coinCount: 16, coinValue: 350,  bouncerBotCount: 4, chaserBotCount: 1, botSpeed: 3.3, traceSeconds: 45 },
+  { id: 'galactic',  name: 'Galactic Reserve',       emoji: '🌌', tagline: 'The whole galaxy keeps its money here.', requiredHideoutLevel: 4, coinCount: 18, coinValue: 1200, bouncerBotCount: 5, chaserBotCount: 2, botSpeed: 3.6, traceSeconds: 48 },
+  { id: 'blackhole', name: 'Black Hole Vault',       emoji: '🕳️', tagline: 'Nothing escapes. Except you.',          requiredHideoutLevel: 5, coinCount: 20, coinValue: 4000, bouncerBotCount: 6, chaserBotCount: 2, botSpeed: 4.0, traceSeconds: 50 },
+];
+
+// Helper so gear with several levels does not need the same name typed three times.
+function makeRepeatedLevels(levelName, levelEmoji, priceList, perkText) {
+  return priceList.map((levelPrice) => ({ name: levelName, emoji: levelEmoji, price: levelPrice, perkText: perkText }));
+}
+
+// Everything that can be bought on the BUILD tab.
+// lot.x: -1 is the left edge of the parking lot, +1 is the right edge.
+// lot.depth: 0 is far away by the skyline, 1 is right up front.
+// The perks themselves (speed, shields, and so on) are calculated in the "perk math" functions below.
+const UPGRADE_LIST = [
+  { id: 'hideout', group: 'YOUR HIDEOUT', baseName: 'Cardboard Box', baseEmoji: '📦',
+    levels: [
+      { name: 'Tent',           emoji: '⛺', price: 250 },
+      { name: 'Hacker Van',     emoji: '🚐', price: 1500 },
+      { name: 'Neon House',     emoji: '🏠', price: 7000 },
+      { name: 'Cyber Fortress', emoji: '🏰', price: 30000 },
+      { name: 'UFO Tower',      emoji: '🛸', price: 120000 },
+    ],
+    lot: { x: 0, depth: 0.36, sizeMultiplier: 2.0 } },
+
+  { id: 'hoverboard', group: 'HACKER GEAR', levels: makeRepeatedLevels('Hover Board',      '🛹', [150, 2000, 25000], 'Fly 15% faster'),               lot: { x: 0.28,  depth: 0.86, sizeMultiplier: 1 } },
+  { id: 'shield',     group: 'HACKER GEAR', levels: makeRepeatedLevels('Shield Generator', '🛡️', [200, 3000, 40000], '+1 shield in every hack'),      lot: { x: 0.48,  depth: 0.18, sizeMultiplier: 1.0 } },
+  { id: 'scrambler',  group: 'HACKER GEAR', levels: makeRepeatedLevels('Signal Scrambler', '📡', [300, 4000, 50000], 'Security trace is 25% slower'), lot: { x: -0.44, depth: 0.16, sizeMultiplier: 1.1 } },
+  { id: 'magnet',     group: 'HACKER GEAR', levels: makeRepeatedLevels('Coin Magnet',      '🧲', [400, 5000, 60000], 'Pulls coins from farther away'), lot: { x: -0.28, depth: 0.84, sizeMultiplier: 1 } },
+  { id: 'dog',        group: 'HACKER GEAR', levels: makeRepeatedLevels('Robo-Dog Byte',    '🐕', [600, 8000, 90000], 'Sniffs out 20% more loot'),      lot: { x: 0,     depth: 0.97, sizeMultiplier: 1 } },
+
+  { id: 'palm',   group: 'COOL STUFF', levels: [{ name: 'Holo Palm Tree',    emoji: '🌴', price: 100,    perkText: 'Every LA hideout needs one' }],     lot: { x: -0.9,  depth: 0.5,  sizeMultiplier: 1.6 } },
+  { id: 'pizza',  group: 'COOL STUFF', levels: [{ name: 'Pizza Machine',     emoji: '🍕', price: 800,    perkText: 'Hacking makes you hungry' }],       lot: { x: 0.5,   depth: 0.66, sizeMultiplier: 1 } },
+  { id: 'arcade', group: 'COOL STUFF', levels: [{ name: 'Arcade Machine',    emoji: '🕹️', price: 4000,   perkText: 'For practice. Obviously.' }],       lot: { x: -0.55, depth: 0.62, sizeMultiplier: 1.1 } },
+  { id: 'car',    group: 'COOL STUFF', levels: [{ name: 'Hover Car',         emoji: '🚗', price: 20000,  perkText: 'It is a parking lot, after all' }], lot: { x: 0.88,  depth: 0.5,  sizeMultiplier: 1.4 } },
+  { id: 'robot',  group: 'COOL STUFF', levels: [{ name: 'Giant Robot Guard', emoji: '🤖', price: 100000, perkText: 'Nobody messes with your lot' }],    lot: { x: -0.86, depth: 0.08, sizeMultiplier: 1.6 } },
+
+  { id: 'rocket', group: 'THE BIG ONE', levels: [{ name: 'Getaway Rocket', emoji: '🚀', price: 1000000, perkText: 'Costs 1000 thousand dollars. Buy it to finish the hideout!' }], lot: { x: 0.86, depth: 0.06, sizeMultiplier: 1.9 } },
+];
+
+/* -------------------------------------------------------------------------------------
+   Small helpers
+   ------------------------------------------------------------------------------------- */
+
+function debugLog(...messageParts) {
+  if (DEBUG_LOGGING_ENABLED) console.log('[SpaceHacker]', ...messageParts);
+}
+function clampNumber(value, minimum, maximum) { return Math.max(minimum, Math.min(maximum, value)); }
+function randomBetween(minimum, maximum) { return minimum + Math.random() * (maximum - minimum); }
+function distanceBetween(firstX, firstY, secondX, secondY) { return Math.hypot(firstX - secondX, firstY - secondY); }
+function formatMoney(amount) { return '$' + Math.round(amount).toLocaleString('en-US'); }
+
+// A seeded random number generator. The skyline uses it so the buildings look the same
+// on every frame and every visit instead of reshuffling.
+function createSeededRandom(seedNumber) {
+  let seedState = seedNumber >>> 0;
+  return function nextSeededRandom() {
+    seedState = (seedState + 0x6D2B79F5) >>> 0;
+    let mixed = seedState;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createElementWithText(tagName, className, textContent) {
+  const newElement = document.createElement(tagName);
+  if (className) newElement.className = className;
+  if (textContent !== undefined) newElement.textContent = textContent; // textContent, never innerHTML, so a typed hacker name cannot inject markup
+  return newElement;
+}
+
+/* -------------------------------------------------------------------------------------
+   2. SAVE DATA
+   ------------------------------------------------------------------------------------- */
+
+function createFreshSaveData() {
+  return {
+    money: STARTING_MONEY,
+    upgradeLevels: {},        // for example { hideout: 2, shield: 1 }
+    totalMoneyStolen: 0,
+    hacksCompleted: 0,
+    bestSingleHackPayout: 0,
+    hackerName: '',
+    soundMuted: false,
+    hasWonGame: false,
+    hasSeenControlsHint: false,
+  };
+}
+
+let saveData = createFreshSaveData();
+
+function loadSaveData() {
+  // localStorage can be missing or blocked (private browsing, embedded frames), so the game
+  // must still run when this throws. Progress just will not be remembered in that case.
+  try {
+    const savedText = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    if (!savedText) { debugLog('No save found. Starting a new game.'); return; }
+    const parsedSave = JSON.parse(savedText);
+    saveData = Object.assign(createFreshSaveData(), parsedSave);
+    saveData.upgradeLevels = Object.assign({}, parsedSave.upgradeLevels);
+    debugLog('Save loaded.', JSON.stringify(saveData));
+  } catch (loadError) {
+    debugLog('Could not load the save. Playing without one.', loadError);
+  }
+}
+
+function writeSaveData() {
+  try {
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(saveData));
+  } catch (saveError) {
+    debugLog('Could not write the save. Progress will reset when the page closes.', saveError);
+  }
+}
+
+/* ----- Perk math: every upgrade effect lives here so balancing is one place to look ----- */
+
+function getUpgradeById(upgradeId) { return UPGRADE_LIST.find((upgrade) => upgrade.id === upgradeId); }
+function getUpgradeLevel(upgradeId) { return saveData.upgradeLevels[upgradeId] || 0; }
+function getNextLevelOfUpgrade(upgrade) { return upgrade.levels[getUpgradeLevel(upgrade.id)] || null; }
+function getCurrentEmojiOfUpgrade(upgrade) {
+  const ownedLevel = getUpgradeLevel(upgrade.id);
+  if (ownedLevel > 0) return upgrade.levels[ownedLevel - 1].emoji;
+  return upgrade.baseEmoji || null;
+}
+function getHideoutLevelName(hideoutLevel) {
+  const hideoutUpgrade = getUpgradeById('hideout');
+  return hideoutLevel === 0 ? hideoutUpgrade.baseName : hideoutUpgrade.levels[hideoutLevel - 1].name;
+}
+
+function getPlayerSpeedUnitsPerSecond() { return BASE_PLAYER_SPEED_UNITS_PER_SECOND * (1 + 0.15 * getUpgradeLevel('hoverboard')); }
+function getStartingShieldCount() { return BASE_SHIELD_COUNT + getUpgradeLevel('shield'); }
+function getTraceSecondsForBank(bank) { return bank.traceSeconds * (1 + 0.25 * getUpgradeLevel('scrambler')); }
+function getCoinMagnetRadiusUnits() { return getUpgradeLevel('magnet') === 0 ? 0 : 1.0 + 0.6 * getUpgradeLevel('magnet'); }
+function getRoboDogBonusFraction() { return 0.2 * getUpgradeLevel('dog'); }
+
+function getMaximumLootForBank(bank) {
+  const normalCoinCount = bank.coinCount - GEMS_PER_BANK;
+  const lootOnTheFloor = normalCoinCount * bank.coinValue + GEMS_PER_BANK * bank.coinValue * GEM_VALUE_MULTIPLIER;
+  return Math.floor(lootOnTheFloor * (1 + CLEAN_SWEEP_BONUS_FRACTION) * (1 + getRoboDogBonusFraction()));
+}
+
+/* -------------------------------------------------------------------------------------
+   3. SOUND EFFECTS (made with code, so there are no audio files to host)
+   ------------------------------------------------------------------------------------- */
+
+let audioContext = null;
+
+// Browsers only allow sound after the player taps or clicks, so this is called from input handlers.
+function ensureAudioContextStarted() {
+  try {
+    if (!audioContext) {
+      const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextConstructor) return;
+      audioContext = new AudioContextConstructor();
+      debugLog('Audio started.');
+    }
+    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+  } catch (audioError) {
+    debugLog('Audio is not available here. Playing silently.', audioError);
+  }
+}
+
+function playTone({ startFrequencyHz, endFrequencyHz, durationSeconds = 0.12, waveformType = 'square', volume = 0.07, delaySeconds = 0 }) {
+  if (saveData.soundMuted || !audioContext) return;
+  try {
+    const startTime = audioContext.currentTime + delaySeconds;
+    const oscillatorNode = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    oscillatorNode.type = waveformType;
+    oscillatorNode.frequency.setValueAtTime(startFrequencyHz, startTime);
+    if (endFrequencyHz) oscillatorNode.frequency.exponentialRampToValueAtTime(endFrequencyHz, startTime + durationSeconds);
+    gainNode.gain.setValueAtTime(volume, startTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSeconds);
+    oscillatorNode.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    oscillatorNode.start(startTime);
+    oscillatorNode.stop(startTime + durationSeconds + 0.03);
+  } catch (toneError) { /* a missed beep should never break the game */ }
+}
+
+const soundEffects = {
+  // The coin pitch climbs with each quick pickup so a streak sounds like a rising scale.
+  coin(streakCount) { playTone({ startFrequencyHz: 660 * Math.pow(1.06, Math.min(streakCount, 14)), endFrequencyHz: 990 * Math.pow(1.06, Math.min(streakCount, 14)), durationSeconds: 0.09 }); },
+  gem() { [880, 1175, 1568].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.12, waveformType: 'triangle', volume: 0.1, delaySeconds: noteIndex * 0.06 })); },
+  hit() { playTone({ startFrequencyHz: 220, endFrequencyHz: 55, durationSeconds: 0.35, waveformType: 'sawtooth', volume: 0.12 }); },
+  exitOpen() { [523, 659, 784].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.14, waveformType: 'triangle', volume: 0.1, delaySeconds: noteIndex * 0.09 })); },
+  escaped() { [523, 659, 784, 1047, 1319].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.16, waveformType: 'square', volume: 0.08, delaySeconds: noteIndex * 0.1 })); },
+  busted() { [392, 330, 262, 196].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.2, waveformType: 'sawtooth', volume: 0.08, delaySeconds: noteIndex * 0.14 })); },
+  buy() { playTone({ startFrequencyHz: 988, durationSeconds: 0.08, waveformType: 'triangle', volume: 0.1 }); playTone({ startFrequencyHz: 1319, durationSeconds: 0.25, waveformType: 'triangle', volume: 0.1, delaySeconds: 0.08 }); },
+  click() { playTone({ startFrequencyHz: 440, durationSeconds: 0.05, volume: 0.04 }); },
+  freeze() { playTone({ startFrequencyHz: 1400, endFrequencyHz: 200, durationSeconds: 0.5, waveformType: 'sine', volume: 0.12 }); },
+  countdownBeep() { playTone({ startFrequencyHz: 520, durationSeconds: 0.1, volume: 0.05 }); },
+};
+
+/* -------------------------------------------------------------------------------------
+   Canvas setup (shared by the hideout scene and the hack mini-game)
+   ------------------------------------------------------------------------------------- */
+
+const gameCanvas = document.getElementById('gameCanvas');
+const drawingContext = gameCanvas.getContext('2d');
+const EMOJI_FONT_STACK = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+
+let canvasWidthCssPixels = 0;
+let canvasHeightCssPixels = 0;
+let animationClockSeconds = 0;        // keeps counting forever; drives twinkles, bobbing, pulses
+let currentScreenName = 'title';      // 'title' | 'hideout' | 'hack' | 'result'
+let hideoutSceneRectangle = { x: 0, y: 0, width: 100, height: 100 };
+
+function resizeCanvasToWindow() {
+  // Phones have 2x or 3x pixel density. Drawing at up to 2x keeps things crisp without
+  // making older phones render 9 times the pixels.
+  const pixelDensity = Math.min(window.devicePixelRatio || 1, 2);
+  canvasWidthCssPixels = gameCanvas.clientWidth;
+  canvasHeightCssPixels = gameCanvas.clientHeight;
+  gameCanvas.width = Math.round(canvasWidthCssPixels * pixelDensity);
+  gameCanvas.height = Math.round(canvasHeightCssPixels * pixelDensity);
+  drawingContext.setTransform(pixelDensity, 0, 0, pixelDensity, 0, 0);
+  recomputeHideoutSceneRectangle();
+}
+
+// The parking lot scene should fill whatever part of the screen the menu panel is NOT covering.
+function recomputeHideoutSceneRectangle() {
+  const panelElement = document.getElementById('hideoutPanel');
+  const panelBounds = panelElement.getBoundingClientRect();
+  if (currentScreenName !== 'hideout' || panelBounds.width === 0) {
+    hideoutSceneRectangle = { x: 0, y: 0, width: canvasWidthCssPixels, height: canvasHeightCssPixels };
+  } else if (panelBounds.width >= canvasWidthCssPixels - 1) {
+    hideoutSceneRectangle = { x: 0, y: 0, width: canvasWidthCssPixels, height: panelBounds.top };          // panel docked at the bottom
+  } else {
+    hideoutSceneRectangle = { x: 0, y: 0, width: panelBounds.left, height: canvasHeightCssPixels };        // panel docked on the right
+  }
+}
+
+function switchToScreen(newScreenName) {
+  debugLog('Screen change:', currentScreenName, '->', newScreenName);
+  currentScreenName = newScreenName;
+  document.body.dataset.screen = newScreenName;
+  recomputeHideoutSceneRectangle();
+}
+
+/* -------------------------------------------------------------------------------------
+   4. HIDEOUT SCREEN
+   ------------------------------------------------------------------------------------- */
+
+/* ----- 4a. The parking lot scene, drawn on the canvas ----- */
+
+const skylineRandom = createSeededRandom(1002026);
+const skylineBuildings = [];
+for (let buildingIndex = 0, cursorX = -0.02; cursorX < 1.02; buildingIndex++) {
+  const buildingWidth = 0.035 + skylineRandom() * 0.06;
+  skylineBuildings.push({
+    x: cursorX, width: buildingWidth, height: 0.12 + skylineRandom() * 0.5,
+    hasAntenna: skylineRandom() < 0.35, isRuined: skylineRandom() < 0.25,
+    windowSeed: Math.floor(skylineRandom() * 100000),
+  });
+  cursorX += buildingWidth + skylineRandom() * 0.012;
+}
+const skyStars = Array.from({ length: 70 }, () => ({ x: skylineRandom(), y: skylineRandom(), size: 0.6 + skylineRandom() * 1.6, twinkleOffset: skylineRandom() * 6.28 }));
+const flyingCars = Array.from({ length: 5 }, (unused, carIndex) => ({ lane: 0.12 + carIndex * 0.085, speed: (0.03 + skylineRandom() * 0.05) * (carIndex % 2 ? -1 : 1), offset: skylineRandom(), color: ['#2ff3e0', '#ff3d9a', '#ffc94d'][carIndex % 3] }));
+let hideoutSparkles = [];   // little celebration particles when something is bought (screen pixels)
+
+function getLotItemScreenPosition(upgrade, sceneRectangle) {
+  const horizonY = sceneRectangle.y + sceneRectangle.height * 0.5;
+  const groundHeight = sceneRectangle.y + sceneRectangle.height - horizonY;
+  const depth = upgrade.lot.depth;
+  // Things farther away sit closer to the middle and are drawn smaller. That is the whole 3D trick.
+  const perspectiveScale = 0.55 + 0.55 * depth;
+  const baseEmojiSize = clampNumber(Math.min(sceneRectangle.width * 0.1, groundHeight * 0.26), 20, 64);
+  return {
+    x: sceneRectangle.x + sceneRectangle.width / 2 + upgrade.lot.x * sceneRectangle.width * 0.5 * (0.7 + 0.28 * depth),
+    y: horizonY + groundHeight * (0.2 + 0.72 * depth),
+    emojiSize: baseEmojiSize * perspectiveScale * upgrade.lot.sizeMultiplier,
+  };
+}
+
+function drawPlayerShip(context, centerX, centerY, shipSize, angleRadians, flameLength) {
+  context.save();
+  context.translate(centerX, centerY);
+  context.rotate(angleRadians);
+  if (flameLength > 0) {
+    context.fillStyle = '#ffc94d';
+    context.beginPath();
+    context.moveTo(-shipSize * 0.4, -shipSize * 0.28);
+    context.lineTo(-shipSize * (0.6 + flameLength), 0);
+    context.lineTo(-shipSize * 0.4, shipSize * 0.28);
+    context.fill();
+  }
+  context.shadowColor = '#2ff3e0';
+  context.shadowBlur = shipSize * 0.8;
+  context.fillStyle = '#2ff3e0';
+  context.strokeStyle = '#eaffff';
+  context.lineWidth = Math.max(1.5, shipSize * 0.1);
+  context.lineJoin = 'round';
+  context.beginPath();
+  context.moveTo(shipSize, 0);
+  context.lineTo(-shipSize * 0.75, -shipSize * 0.7);
+  context.lineTo(-shipSize * 0.35, 0);
+  context.lineTo(-shipSize * 0.75, shipSize * 0.7);
+  context.closePath();
+  context.fill();
+  context.shadowBlur = 0;
+  context.stroke();
+  context.fillStyle = '#0d0620';
+  context.beginPath();
+  context.arc(shipSize * 0.15, 0, shipSize * 0.22, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
+}
+
+function drawHideoutScene(deltaSeconds) {
+  const context = drawingContext;
+  const scene = hideoutSceneRectangle;
+  const horizonY = scene.y + scene.height * 0.5;
+  const groundHeight = scene.y + scene.height - horizonY;
+  const sceneCenterX = scene.x + scene.width / 2;
+
+  context.save();
+  context.beginPath();
+  context.rect(scene.x, scene.y, scene.width, scene.height);
+  context.clip();
+
+  // Sky: deep space at the top fading to a hot pink sunset that never quite ends.
+  const skyGradient = context.createLinearGradient(0, scene.y, 0, horizonY);
+  skyGradient.addColorStop(0, '#070314');
+  skyGradient.addColorStop(0.55, '#2a0f55');
+  skyGradient.addColorStop(0.88, '#b3246f');
+  skyGradient.addColorStop(1, '#ff7a59');
+  context.fillStyle = skyGradient;
+  context.fillRect(scene.x, scene.y, scene.width, horizonY - scene.y);
+
+  for (const star of skyStars) {
+    const twinkleAmount = 0.45 + 0.55 * Math.sin(animationClockSeconds * 1.7 + star.twinkleOffset);
+    context.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.6 * twinkleAmount).toFixed(2) + ')';
+    context.fillRect(scene.x + star.x * scene.width, scene.y + star.y * (horizonY - scene.y) * 0.8, star.size, star.size);
+  }
+
+  // A ringed planet hangs over LA now. A lot changes in 1000 thousand years.
+  const planetRadius = Math.min(scene.width * 0.15, (horizonY - scene.y) * 0.3);
+  const planetX = scene.x + scene.width * 0.76;
+  const planetY = scene.y + (horizonY - scene.y) * 0.34;
+  const planetGradient = context.createRadialGradient(planetX - planetRadius * 0.4, planetY - planetRadius * 0.4, planetRadius * 0.1, planetX, planetY, planetRadius);
+  planetGradient.addColorStop(0, '#ffd9a0');
+  planetGradient.addColorStop(0.6, '#ff6fa8');
+  planetGradient.addColorStop(1, '#7b2a8f');
+  context.fillStyle = planetGradient;
+  context.beginPath();
+  context.arc(planetX, planetY, planetRadius, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = 'rgba(255, 233, 184, 0.75)';
+  context.lineWidth = Math.max(2, planetRadius * 0.09);
+  context.beginPath();
+  context.ellipse(planetX, planetY, planetRadius * 1.75, planetRadius * 0.38, -0.35, 0, Math.PI * 2);
+  context.stroke();
+
+  // Flying cars zip between the towers.
+  for (const car of flyingCars) {
+    const travelFraction = (((car.offset + animationClockSeconds * car.speed) % 1) + 1) % 1;
+    const carX = scene.x + travelFraction * scene.width;
+    const carY = scene.y + (horizonY - scene.y) * (0.3 + car.lane);
+    const trailLength = 22 * Math.sign(car.speed);
+    const trailGradient = context.createLinearGradient(carX, 0, carX - trailLength, 0);
+    trailGradient.addColorStop(0, car.color);
+    trailGradient.addColorStop(1, 'rgba(0,0,0,0)');
+    context.strokeStyle = trailGradient;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(carX, carY);
+    context.lineTo(carX - trailLength, carY);
+    context.stroke();
+  }
+
+  // Skyline silhouettes with lit windows. Some towers are ruins from the old city.
+  for (const building of skylineBuildings) {
+    const buildingX = scene.x + building.x * scene.width;
+    const buildingWidth = building.width * scene.width;
+    const buildingHeight = building.height * (horizonY - scene.y) * 0.85;
+    const buildingTop = horizonY - buildingHeight;
+    context.fillStyle = '#12072b';
+    context.beginPath();
+    if (building.isRuined) {
+      context.moveTo(buildingX, horizonY);
+      context.lineTo(buildingX, buildingTop + buildingHeight * 0.18);
+      context.lineTo(buildingX + buildingWidth * 0.35, buildingTop);
+      context.lineTo(buildingX + buildingWidth * 0.6, buildingTop + buildingHeight * 0.12);
+      context.lineTo(buildingX + buildingWidth, buildingTop + buildingHeight * 0.05);
+      context.lineTo(buildingX + buildingWidth, horizonY);
+    } else {
+      context.rect(buildingX, buildingTop, buildingWidth, buildingHeight);
+    }
+    context.fill();
+    if (building.hasAntenna && !building.isRuined) {
+      context.fillRect(buildingX + buildingWidth / 2 - 1, buildingTop - buildingHeight * 0.18, 2, buildingHeight * 0.18);
+      const blinkOn = Math.sin(animationClockSeconds * 3 + building.windowSeed) > 0;
+      context.fillStyle = blinkOn ? '#ff5a5a' : '#5a1a2a';
+      context.fillRect(buildingX + buildingWidth / 2 - 2, buildingTop - buildingHeight * 0.18 - 3, 4, 4);
+    }
+    const windowRandom = createSeededRandom(building.windowSeed);
+    const windowSize = Math.max(2, buildingWidth * 0.14);
+    for (let windowY = buildingTop + buildingHeight * 0.22; windowY < horizonY - windowSize * 2; windowY += windowSize * 2.4) {
+      for (let windowX = buildingX + windowSize; windowX < buildingX + buildingWidth - windowSize; windowX += windowSize * 2.2) {
+        const windowRoll = windowRandom();
+        if (windowRoll > 0.45) continue;
+        context.fillStyle = windowRoll < 0.15 ? '#2ff3e0' : windowRoll < 0.3 ? '#ff3d9a' : '#ffc94d';
+        context.globalAlpha = 0.75;
+        context.fillRect(windowX, windowY, windowSize, windowSize);
+      }
+    }
+    context.globalAlpha = 1;
+  }
+
+  // The parking lot.
+  const groundGradient = context.createLinearGradient(0, horizonY, 0, scene.y + scene.height);
+  groundGradient.addColorStop(0, '#3a1d52');
+  groundGradient.addColorStop(0.25, '#231a3a');
+  groundGradient.addColorStop(1, '#14101f');
+  context.fillStyle = groundGradient;
+  context.fillRect(scene.x, horizonY, scene.width, groundHeight);
+
+  // Painted parking lines fan out toward the viewer. Narrow at the back, wide at the front.
+  context.strokeStyle = 'rgba(255, 201, 77, 0.42)';
+  context.lineWidth = Math.max(2, scene.width * 0.006);
+  const backLineY = horizonY + groundHeight * 0.1;
+  for (let lineIndex = -6; lineIndex <= 6; lineIndex++) {
+    context.beginPath();
+    context.moveTo(sceneCenterX + lineIndex * scene.width * 0.085, backLineY);
+    context.lineTo(sceneCenterX + lineIndex * scene.width * 0.21, scene.y + scene.height);
+    context.stroke();
+  }
+  context.beginPath();
+  context.moveTo(scene.x, backLineY);
+  context.lineTo(scene.x + scene.width, backLineY);
+  context.stroke();
+
+  // Neon glow puddle under the hideout so the middle of the lot feels like home base.
+  const glowGradient = context.createRadialGradient(sceneCenterX, horizonY + groundHeight * 0.5, 4, sceneCenterX, horizonY + groundHeight * 0.5, scene.width * 0.42);
+  glowGradient.addColorStop(0, 'rgba(47, 243, 224, 0.22)');
+  glowGradient.addColorStop(1, 'rgba(47, 243, 224, 0)');
+  context.fillStyle = glowGradient;
+  context.fillRect(scene.x, horizonY, scene.width, groundHeight);
+
+  // The lot sign.
+  const signPoleX = scene.x + scene.width * 0.07;
+  const signTopY = horizonY - groundHeight * 0.32;
+  const signSize = clampNumber(scene.width * 0.075, 26, 50);
+  context.fillStyle = '#0d0620';
+  context.fillRect(signPoleX - 2, signTopY, 4, groundHeight * 0.52);
+  context.fillStyle = '#12072b';
+  context.strokeStyle = '#2ff3e0';
+  context.lineWidth = 2;
+  context.shadowColor = '#2ff3e0';
+  context.shadowBlur = 10 + 4 * Math.sin(animationClockSeconds * 5);
+  context.fillRect(signPoleX - signSize / 2, signTopY - signSize, signSize, signSize);
+  context.strokeRect(signPoleX - signSize / 2, signTopY - signSize, signSize, signSize);
+  context.shadowBlur = 0;
+  context.fillStyle = '#2ff3e0';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.font = '700 ' + (signSize * 0.5) + 'px "Bungee", "Arial Black", sans-serif';
+  context.fillText('P', signPoleX, signTopY - signSize * 0.6);
+  context.font = '700 ' + (signSize * 0.17) + 'px "Chakra Petch", sans-serif';
+  context.fillText('LOT 404', signPoleX, signTopY - signSize * 0.2);
+
+  // Everything bought so far, drawn back to front so near things overlap far things.
+  const upgradesBackToFront = UPGRADE_LIST.slice().sort((firstUpgrade, secondUpgrade) => firstUpgrade.lot.depth - secondUpgrade.lot.depth);
+  context.textAlign = 'center';
+  context.textBaseline = 'alphabetic';
+  for (const upgrade of upgradesBackToFront) {
+    const emojiToDraw = getCurrentEmojiOfUpgrade(upgrade);
+    if (!emojiToDraw) continue;
+    const itemPosition = getLotItemScreenPosition(upgrade, scene);
+    let itemX = itemPosition.x;
+    let facingDirection = 1;
+    if (upgrade.id === 'dog') {
+      // Byte the Robo-Dog patrols back and forth along the front of the lot.
+      const patrolPhase = animationClockSeconds * 0.35;
+      itemX = sceneCenterX + Math.sin(patrolPhase) * scene.width * 0.3;
+      facingDirection = Math.cos(patrolPhase) > 0 ? -1 : 1;   // the dog emoji faces left, so flip it when walking right
+    }
+    const bobOffset = upgrade.id === 'rocket' || upgrade.id === 'hideout' ? 0 : Math.sin(animationClockSeconds * 2 + upgrade.lot.x * 5) * itemPosition.emojiSize * 0.03;
+    context.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    context.beginPath();
+    context.ellipse(itemX, itemPosition.y, itemPosition.emojiSize * 0.5, itemPosition.emojiSize * 0.13, 0, 0, Math.PI * 2);
+    context.fill();
+    context.save();
+    context.translate(itemX, itemPosition.y + bobOffset);
+    context.scale(facingDirection, 1);
+    context.font = itemPosition.emojiSize + 'px ' + EMOJI_FONT_STACK;
+    context.fillStyle = '#ffffff';
+    context.fillText(emojiToDraw, 0, 0);
+    context.restore();
+    const ownedLevel = getUpgradeLevel(upgrade.id);
+    if (upgrade.id !== 'hideout' && upgrade.id !== 'dog' && upgrade.levels.length > 1 && ownedLevel > 1) {
+      context.font = '700 ' + Math.max(9, itemPosition.emojiSize * 0.26) + 'px "Chakra Petch", sans-serif';
+      context.fillStyle = '#2ff3e0';
+      context.fillText('LV ' + ownedLevel, itemX, itemPosition.y + itemPosition.emojiSize * 0.36);
+    }
+  }
+
+  // Your ship, parked next to the hideout with the engine idling.
+  const hideoutPosition = getLotItemScreenPosition(getUpgradeById('hideout'), scene);
+  const parkedShipSize = hideoutPosition.emojiSize * 0.2;
+  drawPlayerShip(context, hideoutPosition.x + hideoutPosition.emojiSize * 0.78, hideoutPosition.y - parkedShipSize * 1.4 + Math.sin(animationClockSeconds * 2.4) * 3, parkedShipSize, -Math.PI / 2, 0.3 + 0.2 * Math.sin(animationClockSeconds * 20));
+
+  // Purchase sparkles.
+  for (const sparkle of hideoutSparkles) {
+    sparkle.x += sparkle.velocityX * deltaSeconds;
+    sparkle.y += sparkle.velocityY * deltaSeconds;
+    sparkle.velocityY += 240 * deltaSeconds;
+    sparkle.lifeSeconds -= deltaSeconds;
+    context.globalAlpha = clampNumber(sparkle.lifeSeconds / 0.9, 0, 1);
+    context.fillStyle = sparkle.color;
+    context.fillRect(sparkle.x, sparkle.y, sparkle.size, sparkle.size);
+  }
+  context.globalAlpha = 1;
+  hideoutSparkles = hideoutSparkles.filter((sparkle) => sparkle.lifeSeconds > 0);
+
+  context.restore();
+}
+
+function burstSparklesAt(centerX, centerY, sparkleCount) {
+  const sparkleColors = ['#2ff3e0', '#ff3d9a', '#ffc94d', '#ffffff'];
+  for (let sparkleIndex = 0; sparkleIndex < sparkleCount; sparkleIndex++) {
+    const burstAngle = Math.random() * Math.PI * 2;
+    const burstSpeed = randomBetween(60, 260);
+    hideoutSparkles.push({
+      x: centerX, y: centerY, velocityX: Math.cos(burstAngle) * burstSpeed, velocityY: Math.sin(burstAngle) * burstSpeed - 120,
+      lifeSeconds: randomBetween(0.5, 1.1), size: randomBetween(2, 5), color: sparkleColors[sparkleIndex % sparkleColors.length],
+    });
+  }
+}
+
+/* ----- 4b. The menu panel: bank list and build shop ----- */
+
+let activePanelTabName = 'banks';   // 'banks' | 'build'
+
+function refreshHideoutScreen() {
+  document.getElementById('moneyText').textContent = formatMoney(saveData.money);
+  const hideoutOwnerText = saveData.hackerName ? saveData.hackerName + "'s " : '';
+  document.getElementById('hideoutNameText').textContent = (hideoutOwnerText + getHideoutLevelName(getUpgradeLevel('hideout'))).toUpperCase();
+  document.getElementById('soundButton').textContent = saveData.soundMuted ? '🔇' : '🔊';
+  document.getElementById('tabBanks').setAttribute('aria-selected', String(activePanelTabName === 'banks'));
+  document.getElementById('tabBuild').setAttribute('aria-selected', String(activePanelTabName === 'build'));
+
+  const panelListElement = document.getElementById('panelList');
+  const previousScrollTop = panelListElement.scrollTop;   // keep the list from jumping to the top after every purchase
+  panelListElement.replaceChildren();
+  if (activePanelTabName === 'banks') renderBankCards(panelListElement); else renderBuildCards(panelListElement);
+  panelListElement.scrollTop = previousScrollTop;
+}
+
+function renderBankCards(panelListElement) {
+  const hideoutLevel = getUpgradeLevel('hideout');
+  BANK_LIST.forEach((bank, bankIndex) => {
+    const isUnlocked = hideoutLevel >= bank.requiredHideoutLevel;
+    const cardElement = createElementWithText('div', 'card' + (isUnlocked ? '' : ' is-locked'));
+    cardElement.appendChild(createElementWithText('div', 'card-emoji', isUnlocked ? bank.emoji : '🔒'));
+    const bodyElement = createElementWithText('div', 'card-body');
+    bodyElement.appendChild(createElementWithText('div', 'card-name', bank.name));
+    if (isUnlocked) {
+      const detailElement = createElementWithText('div', 'card-detail', 'Loot up to ');
+      detailElement.appendChild(createElementWithText('strong', '', formatMoney(getMaximumLootForBank(bank))));
+      bodyElement.appendChild(detailElement);
+      bodyElement.appendChild(createElementWithText('div', 'danger-dots', '● '.repeat(bankIndex + 1).trim() + ' DANGER'));
+    } else {
+      bodyElement.appendChild(createElementWithText('div', 'card-detail', 'Build the ' + getHideoutLevelName(bank.requiredHideoutLevel) + ' to unlock'));
+    }
+    cardElement.appendChild(bodyElement);
+    const hackButton = createElementWithText('button', 'card-action is-hack', isUnlocked ? 'HACK!' : 'LOCKED');
+    hackButton.type = 'button';
+    hackButton.disabled = !isUnlocked;
+    hackButton.addEventListener('click', () => startHackRun(bank));
+    cardElement.appendChild(hackButton);
+    panelListElement.appendChild(cardElement);
+  });
+}
+
+function renderBuildCards(panelListElement) {
+  let previousGroupName = '';
+  for (const upgrade of UPGRADE_LIST) {
+    if (upgrade.group !== previousGroupName) {
+      panelListElement.appendChild(createElementWithText('div', 'list-heading', upgrade.group));
+      previousGroupName = upgrade.group;
+    }
+    const ownedLevel = getUpgradeLevel(upgrade.id);
+    const nextLevel = getNextLevelOfUpgrade(upgrade);
+    const levelToShow = nextLevel || upgrade.levels[upgrade.levels.length - 1];
+    const cardElement = createElementWithText('div', 'card');
+    cardElement.appendChild(createElementWithText('div', 'card-emoji', levelToShow.emoji));
+    const bodyElement = createElementWithText('div', 'card-body');
+    bodyElement.appendChild(createElementWithText('div', 'card-name', levelToShow.name));
+
+    let perkDescription = levelToShow.perkText || '';
+    if (upgrade.id === 'hideout') {
+      // The hideout perk text is worked out from the bank list, so adding a bank updates the shop by itself.
+      const bankUnlockedByNextLevel = nextLevel ? BANK_LIST.find((bank) => bank.requiredHideoutLevel === ownedLevel + 1) : null;
+      perkDescription = !nextLevel ? 'The best hideout there is' : bankUnlockedByNextLevel ? 'Unlocks ' + bankUnlockedByNextLevel.name : 'A bigger, cooler hideout';
+    }
+    bodyElement.appendChild(createElementWithText('div', 'card-detail', perkDescription));
+    if (upgrade.levels.length > 1) {
+      const pipsElement = createElementWithText('div', 'level-pips');
+      upgrade.levels.forEach((unusedLevel, levelIndex) => pipsElement.appendChild(createElementWithText('span', 'level-pip' + (levelIndex < ownedLevel ? ' is-filled' : ''))));
+      bodyElement.appendChild(pipsElement);
+    }
+    cardElement.appendChild(bodyElement);
+
+    const buyButton = createElementWithText('button', 'card-action', nextLevel ? formatMoney(nextLevel.price) : (upgrade.levels.length > 1 ? 'MAX' : 'OWNED'));
+    buyButton.type = 'button';
+    buyButton.disabled = !nextLevel || saveData.money < nextLevel.price;
+    buyButton.addEventListener('click', () => buyNextLevelOfUpgrade(upgrade));
+    cardElement.appendChild(buyButton);
+    panelListElement.appendChild(cardElement);
+  }
+}
+
+function buyNextLevelOfUpgrade(upgrade) {
+  const nextLevel = getNextLevelOfUpgrade(upgrade);
+  if (!nextLevel || saveData.money < nextLevel.price) { debugLog('Purchase blocked:', upgrade.id, 'money', saveData.money); return; }
+  saveData.money -= nextLevel.price;
+  saveData.upgradeLevels[upgrade.id] = getUpgradeLevel(upgrade.id) + 1;
+  debugLog('Bought', nextLevel.name, 'for', nextLevel.price, '| new level', saveData.upgradeLevels[upgrade.id], '| money left', saveData.money);
+  soundEffects.buy();
+  const itemPosition = getLotItemScreenPosition(upgrade, hideoutSceneRectangle);
+  burstSparklesAt(itemPosition.x, itemPosition.y - itemPosition.emojiSize * 0.5, 36);
+  if (upgrade.id === 'rocket' && !saveData.hasWonGame) {
+    saveData.hasWonGame = true;
+    debugLog('The rocket is bought. Game goal complete!');
+    document.getElementById('winModal').classList.add('is-open');
+    soundEffects.escaped();
+    for (let burstIndex = 0; burstIndex < 6; burstIndex++) burstSparklesAt(randomBetween(0.15, 0.85) * hideoutSceneRectangle.width, randomBetween(0.1, 0.5) * hideoutSceneRectangle.height, 40);
+  }
+  writeSaveData();
+  refreshHideoutScreen();
+}
+
+/* -------------------------------------------------------------------------------------
+   5. HACK MINI-GAME
+   The vault is measured in "units" instead of pixels (the short side is always 12 units),
+   so the game plays the same on a phone, a tablet, and a big monitor.
+   ------------------------------------------------------------------------------------- */
+
+const HACK_HUD_HEIGHT_PIXELS = 74;
+const PLAYER_RADIUS_UNITS = 0.42;
+const COIN_RADIUS_UNITS = 0.3;
+const GEM_RADIUS_UNITS = 0.4;
+const BOT_RADIUS_UNITS = 0.5;
+const EXIT_RADIUS_UNITS = 0.9;
+const INVULNERABLE_SECONDS_AFTER_HIT = 1.6;
+const FREEZE_PICKUP_APPEARS_AFTER_SECONDS = 9;
+const FREEZE_DURATION_SECONDS = 4;
+const JOYSTICK_MAX_RADIUS_PIXELS = 46;
+
+let hackRun = null;                    // all the state for the hack in progress, or null in the hideout
+const keysCurrentlyDown = new Set();
+const touchJoystick = { isActive: false, pointerId: null, originX: 0, originY: 0, currentX: 0, currentY: 0 };
+
+function getHackArenaRectangle() {
+  return { x: 8, y: HACK_HUD_HEIGHT_PIXELS, width: canvasWidthCssPixels - 16, height: canvasHeightCssPixels - HACK_HUD_HEIGHT_PIXELS - 8 };
+}
+
+function startHackRun(bank) {
+  ensureAudioContextStarted();
+  const arena = getHackArenaRectangle();
+  const arenaAspectRatio = arena.height / arena.width;
+  // The short side is 12 units. The long side stretches to fit the screen, within limits so
+  // a very tall phone does not get an endless hallway.
+  const worldWidthUnits = arenaAspectRatio >= 1 ? 12 : clampNumber(12 / arenaAspectRatio, 12, 21);
+  const worldHeightUnits = arenaAspectRatio >= 1 ? clampNumber(12 * arenaAspectRatio, 12, 21) : 12;
+  const playerStartX = worldWidthUnits / 2;
+  const playerStartY = worldHeightUnits - 1.6;
+
+  // Scatter coins: not on top of the start point, and not stacked on each other.
+  const coins = [];
+  let placementAttempts = 0;
+  while (coins.length < bank.coinCount && placementAttempts < 4000) {
+    placementAttempts++;
+    const candidateX = randomBetween(1, worldWidthUnits - 1);
+    const candidateY = randomBetween(1, worldHeightUnits - 1);
+    if (distanceBetween(candidateX, candidateY, playerStartX, playerStartY) < 2.4) continue;
+    if (coins.some((coin) => distanceBetween(candidateX, candidateY, coin.x, coin.y) < 1.5)) continue;
+    const isGem = coins.length < GEMS_PER_BANK;
+    coins.push({ x: candidateX, y: candidateY, isGem: isGem, value: isGem ? bank.coinValue * GEM_VALUE_MULTIPLIER : bank.coinValue, isCollected: false, wobbleOffset: Math.random() * 6.28 });
+  }
+
+  // Bots always start far from the player so the first second is never an unfair hit.
+  const bots = [];
+  function findBotSpawnPoint() {
+    for (let spawnAttempt = 0; spawnAttempt < 200; spawnAttempt++) {
+      const spawnX = randomBetween(1, worldWidthUnits - 1);
+      const spawnY = randomBetween(1, worldHeightUnits - 1);
+      if (distanceBetween(spawnX, spawnY, playerStartX, playerStartY) > Math.min(6, worldHeightUnits * 0.45)) return { x: spawnX, y: spawnY };
+    }
+    return { x: worldWidthUnits / 2, y: 1.5 };
+  }
+  for (let bouncerIndex = 0; bouncerIndex < bank.bouncerBotCount; bouncerIndex++) {
+    const spawnPoint = findBotSpawnPoint();
+    const travelAngle = randomBetween(0, Math.PI * 2);
+    const travelSpeed = bank.botSpeed * randomBetween(0.85, 1.15);
+    bots.push({ kind: 'bouncer', x: spawnPoint.x, y: spawnPoint.y, velocityX: Math.cos(travelAngle) * travelSpeed, velocityY: Math.sin(travelAngle) * travelSpeed, spinAngle: 0 });
+  }
+  for (let chaserIndex = 0; chaserIndex < bank.chaserBotCount; chaserIndex++) {
+    const spawnPoint = findBotSpawnPoint();
+    bots.push({ kind: 'chaser', x: spawnPoint.x, y: spawnPoint.y, velocityX: 0, velocityY: 0, spinAngle: 0 });
+  }
+
+  const isFirstEverHack = !saveData.hasSeenControlsHint;
+  hackRun = {
+    bank: bank, worldWidthUnits: worldWidthUnits, worldHeightUnits: worldHeightUnits,
+    player: { x: playerStartX, y: playerStartY, velocityX: 0, velocityY: 0, facingAngle: -Math.PI / 2, invulnerableSeconds: 0 },
+    coins: coins, bots: bots,
+    exit: { x: playerStartX, y: playerStartY, isOpen: false },
+    freezePickup: null, hasFreezePickupSpawned: false, freezeSecondsRemaining: 0,
+    shieldsRemaining: getStartingShieldCount(), shieldsAtStart: getStartingShieldCount(),
+    lootCollected: 0, coinsCollectedCount: 0, coinStreakCount: 0, secondsSinceLastCoin: 99,
+    traceElapsedSeconds: 0, traceLimitSeconds: getTraceSecondsForBank(bank),
+    playerSpeed: getPlayerSpeedUnitsPerSecond(), magnetRadius: getCoinMagnetRadiusUnits(),
+    phase: 'countdown', countdownSecondsRemaining: isFirstEverHack ? 4.5 : 2.2, lastCountdownNumberShown: 0,
+    secondsSinceEnded: 0, outcome: null,
+    particles: [], floatingTexts: [], screenShakeSeconds: 0, bannerText: '', bannerSecondsRemaining: 0,
+  };
+  debugLog('Hack started:', bank.name, '| world', worldWidthUnits.toFixed(1) + 'x' + worldHeightUnits.toFixed(1), '| coins', coins.length, '| bots', bots.length, '| shields', hackRun.shieldsRemaining, '| trace seconds', hackRun.traceLimitSeconds.toFixed(1), '| speed', hackRun.playerSpeed.toFixed(2), '| magnet', hackRun.magnetRadius);
+
+  const hintElement = document.getElementById('hackHint');
+  hintElement.replaceChildren();
+  if (isFirstEverHack) {
+    hintElement.appendChild(createElementWithText('strong', '', 'Drag anywhere to fly'));
+    hintElement.appendChild(document.createTextNode(' (or use the arrow keys). Grab the coins, dodge the security bots, and get back to the EXIT before the trace bar fills up!'));
+  } else {
+    hintElement.appendChild(createElementWithText('strong', '', bank.name));
+  }
+  hintElement.style.display = 'block';
+  touchJoystick.isActive = false;
+  keysCurrentlyDown.clear();
+  switchToScreen('hack');
+  refreshHackHud(true);
+}
+
+function getMoveInputVector() {
+  let inputX = 0;
+  let inputY = 0;
+  if (keysCurrentlyDown.has('ArrowLeft') || keysCurrentlyDown.has('KeyA')) inputX -= 1;
+  if (keysCurrentlyDown.has('ArrowRight') || keysCurrentlyDown.has('KeyD')) inputX += 1;
+  if (keysCurrentlyDown.has('ArrowUp') || keysCurrentlyDown.has('KeyW')) inputY -= 1;
+  if (keysCurrentlyDown.has('ArrowDown') || keysCurrentlyDown.has('KeyS')) inputY += 1;
+  if (touchJoystick.isActive) {
+    // The joystick appears wherever the finger first lands, like in most phone games,
+    // so the thumb never has to cover the ship.
+    inputX = (touchJoystick.currentX - touchJoystick.originX) / JOYSTICK_MAX_RADIUS_PIXELS;
+    inputY = (touchJoystick.currentY - touchJoystick.originY) / JOYSTICK_MAX_RADIUS_PIXELS;
+  }
+  const inputLength = Math.hypot(inputX, inputY);
+  if (inputLength < 0.12) return { x: 0, y: 0 };                      // small dead zone so a resting thumb does not drift the ship
+  if (inputLength > 1) return { x: inputX / inputLength, y: inputY / inputLength };
+  return { x: inputX, y: inputY };
+}
+
+function spawnHackParticles(worldX, worldY, particleCount, particleColor) {
+  for (let particleIndex = 0; particleIndex < particleCount; particleIndex++) {
+    const burstAngle = Math.random() * Math.PI * 2;
+    const burstSpeed = randomBetween(1, 5);
+    hackRun.particles.push({ x: worldX, y: worldY, velocityX: Math.cos(burstAngle) * burstSpeed, velocityY: Math.sin(burstAngle) * burstSpeed, lifeSeconds: randomBetween(0.3, 0.7), color: particleColor });
+  }
+}
+
+function showHackBanner(bannerText, bannerSeconds) {
+  hackRun.bannerText = bannerText;
+  hackRun.bannerSecondsRemaining = bannerSeconds;
+}
+
+function updateHackRun(deltaSeconds) {
+  const run = hackRun;
+  const player = run.player;
+
+  // Particles and floating "+$10" texts keep animating in every phase, including after the run ends.
+  for (const particle of run.particles) { particle.x += particle.velocityX * deltaSeconds; particle.y += particle.velocityY * deltaSeconds; particle.lifeSeconds -= deltaSeconds; }
+  run.particles = run.particles.filter((particle) => particle.lifeSeconds > 0);
+  for (const floatingText of run.floatingTexts) { floatingText.y -= 1.4 * deltaSeconds; floatingText.lifeSeconds -= deltaSeconds; }
+  run.floatingTexts = run.floatingTexts.filter((floatingText) => floatingText.lifeSeconds > 0);
+  run.screenShakeSeconds = Math.max(0, run.screenShakeSeconds - deltaSeconds);
+  run.bannerSecondsRemaining = Math.max(0, run.bannerSecondsRemaining - deltaSeconds);
+
+  if (run.phase === 'countdown') {
+    run.countdownSecondsRemaining -= deltaSeconds;
+    const countdownNumber = Math.ceil(run.countdownSecondsRemaining);
+    if (countdownNumber !== run.lastCountdownNumberShown && countdownNumber <= 3 && countdownNumber > 0) { run.lastCountdownNumberShown = countdownNumber; soundEffects.countdownBeep(); }
+    if (run.countdownSecondsRemaining <= 0) {
+      run.phase = 'playing';
+      document.getElementById('hackHint').style.display = 'none';
+      if (!saveData.hasSeenControlsHint) { saveData.hasSeenControlsHint = true; writeSaveData(); }
+      showHackBanner('HACK!', 0.8);
+      debugLog('Countdown done. Hack is live.');
+    }
+    return;
+  }
+  if (run.phase === 'ended') {
+    run.secondsSinceEnded += deltaSeconds;
+    return;
+  }
+
+  // ----- Player movement -----
+  const moveInput = getMoveInputVector();
+  // Easing toward the target speed (instead of snapping) makes the ship feel like it has a little weight.
+  const steeringSharpness = Math.min(1, deltaSeconds * 14);
+  player.velocityX += (moveInput.x * run.playerSpeed - player.velocityX) * steeringSharpness;
+  player.velocityY += (moveInput.y * run.playerSpeed - player.velocityY) * steeringSharpness;
+  player.x = clampNumber(player.x + player.velocityX * deltaSeconds, PLAYER_RADIUS_UNITS, run.worldWidthUnits - PLAYER_RADIUS_UNITS);
+  player.y = clampNumber(player.y + player.velocityY * deltaSeconds, PLAYER_RADIUS_UNITS, run.worldHeightUnits - PLAYER_RADIUS_UNITS);
+  if (Math.hypot(player.velocityX, player.velocityY) > 0.4) player.facingAngle = Math.atan2(player.velocityY, player.velocityX);
+  player.invulnerableSeconds = Math.max(0, player.invulnerableSeconds - deltaSeconds);
+
+  // ----- Security trace: the timer for the whole hack -----
+  run.traceElapsedSeconds += deltaSeconds;
+  if (run.traceElapsedSeconds >= run.traceLimitSeconds) { endHackRun('traced'); return; }
+
+  // ----- Freeze pickup: shows up partway through as a little helper -----
+  if (!run.hasFreezePickupSpawned && run.traceElapsedSeconds > FREEZE_PICKUP_APPEARS_AFTER_SECONDS) {
+    run.hasFreezePickupSpawned = true;
+    run.freezePickup = { x: randomBetween(1.5, run.worldWidthUnits - 1.5), y: randomBetween(1.5, run.worldHeightUnits * 0.6) };
+    debugLog('Freeze pickup spawned at', run.freezePickup.x.toFixed(1), run.freezePickup.y.toFixed(1));
+  }
+  if (run.freezePickup && distanceBetween(player.x, player.y, run.freezePickup.x, run.freezePickup.y) < PLAYER_RADIUS_UNITS + 0.5) {
+    spawnHackParticles(run.freezePickup.x, run.freezePickup.y, 24, '#7fd0ff');
+    run.freezePickup = null;
+    run.freezeSecondsRemaining = FREEZE_DURATION_SECONDS;
+    showHackBanner('BOTS FROZEN!', 1.2);
+    soundEffects.freeze();
+    debugLog('Freeze pickup collected. Bots frozen for', FREEZE_DURATION_SECONDS, 'seconds.');
+  }
+  run.freezeSecondsRemaining = Math.max(0, run.freezeSecondsRemaining - deltaSeconds);
+  const botsAreFrozen = run.freezeSecondsRemaining > 0;
+
+  // ----- Coins and gems -----
+  run.secondsSinceLastCoin += deltaSeconds;
+  if (run.secondsSinceLastCoin > 1.5) run.coinStreakCount = 0;
+  for (const coin of run.coins) {
+    if (coin.isCollected) continue;
+    const distanceToPlayer = distanceBetween(coin.x, coin.y, player.x, player.y);
+    if (run.magnetRadius > 0 && distanceToPlayer < run.magnetRadius && distanceToPlayer > 0.01) {
+      coin.x += ((player.x - coin.x) / distanceToPlayer) * 8 * deltaSeconds;
+      coin.y += ((player.y - coin.y) / distanceToPlayer) * 8 * deltaSeconds;
+    }
+    const pickupDistance = PLAYER_RADIUS_UNITS + (coin.isGem ? GEM_RADIUS_UNITS : COIN_RADIUS_UNITS) + 0.08;   // a little generous on purpose
+    if (distanceToPlayer < pickupDistance) {
+      coin.isCollected = true;
+      run.lootCollected += coin.value;
+      run.coinsCollectedCount++;
+      run.coinStreakCount++;
+      run.secondsSinceLastCoin = 0;
+      spawnHackParticles(coin.x, coin.y, coin.isGem ? 18 : 9, coin.isGem ? '#2ff3e0' : '#ffc94d');
+      run.floatingTexts.push({ x: coin.x, y: coin.y - 0.4, text: '+' + formatMoney(coin.value), lifeSeconds: 0.9, color: coin.isGem ? '#2ff3e0' : '#ffc94d' });
+      if (coin.isGem) soundEffects.gem(); else soundEffects.coin(run.coinStreakCount);
+      const coinsNeededToOpenExit = Math.ceil(run.coins.length * EXIT_OPENS_AT_COLLECTED_FRACTION);
+      if (!run.exit.isOpen && run.coinsCollectedCount >= coinsNeededToOpenExit) {
+        run.exit.isOpen = true;
+        showHackBanner('EXIT OPEN!', 1.6);
+        soundEffects.exitOpen();
+        debugLog('Exit opened after', run.coinsCollectedCount, 'pickups.');
+      }
+      if (run.coinsCollectedCount === run.coins.length) showHackBanner('CLEAN SWEEP! GET TO THE EXIT!', 1.8);
+    }
+  }
+
+  // ----- Exit -----
+  if (run.exit.isOpen && distanceBetween(player.x, player.y, run.exit.x, run.exit.y) < EXIT_RADIUS_UNITS * 0.75) { endHackRun('escaped'); return; }
+
+  // ----- Security bots -----
+  for (const bot of run.bots) {
+    if (!botsAreFrozen) {
+      if (bot.kind === 'chaser') {
+        // Hunters steer toward the player but are capped well under the player's base speed,
+        // so a kid can always outrun them by simply flying away.
+        const distanceToPlayer = Math.max(0.01, distanceBetween(bot.x, bot.y, player.x, player.y));
+        const chaserSpeed = Math.min(run.bank.botSpeed * 0.8, BASE_PLAYER_SPEED_UNITS_PER_SECOND * 0.62);
+        const turnSharpness = Math.min(1, deltaSeconds * 1.6);
+        bot.velocityX += (((player.x - bot.x) / distanceToPlayer) * chaserSpeed - bot.velocityX) * turnSharpness;
+        bot.velocityY += (((player.y - bot.y) / distanceToPlayer) * chaserSpeed - bot.velocityY) * turnSharpness;
+      }
+      bot.x += bot.velocityX * deltaSeconds;
+      bot.y += bot.velocityY * deltaSeconds;
+      if (bot.x < BOT_RADIUS_UNITS) { bot.x = BOT_RADIUS_UNITS; bot.velocityX = Math.abs(bot.velocityX); }
+      if (bot.x > run.worldWidthUnits - BOT_RADIUS_UNITS) { bot.x = run.worldWidthUnits - BOT_RADIUS_UNITS; bot.velocityX = -Math.abs(bot.velocityX); }
+      if (bot.y < BOT_RADIUS_UNITS) { bot.y = BOT_RADIUS_UNITS; bot.velocityY = Math.abs(bot.velocityY); }
+      if (bot.y > run.worldHeightUnits - BOT_RADIUS_UNITS) { bot.y = run.worldHeightUnits - BOT_RADIUS_UNITS; bot.velocityY = -Math.abs(bot.velocityY); }
+      bot.spinAngle += deltaSeconds * 2.5;
+    }
+    const hitDistance = PLAYER_RADIUS_UNITS + BOT_RADIUS_UNITS * 0.8;   // slightly forgiving hit box
+    if (player.invulnerableSeconds <= 0 && !botsAreFrozen && distanceBetween(bot.x, bot.y, player.x, player.y) < hitDistance) {
+      run.shieldsRemaining--;
+      player.invulnerableSeconds = INVULNERABLE_SECONDS_AFTER_HIT;
+      run.screenShakeSeconds = 0.35;
+      spawnHackParticles(player.x, player.y, 22, '#ff5a5a');
+      soundEffects.hit();
+      debugLog('Hit by a', bot.kind, 'bot. Shields left:', run.shieldsRemaining);
+      if (bot.kind === 'bouncer') { bot.velocityX *= -1; bot.velocityY *= -1; }
+      if (run.shieldsRemaining <= 0) { endHackRun('zapped'); return; }
+    }
+  }
+}
+
+function endHackRun(outcomeName) {
+  const run = hackRun;
+  if (!run || run.phase === 'ended') return;
+  run.phase = 'ended';
+  run.outcome = outcomeName;
+  touchJoystick.isActive = false;
+  document.getElementById('hackHint').style.display = 'none';
+
+  const didEscape = outcomeName === 'escaped';
+  const isCleanSweep = didEscape && run.coinsCollectedCount === run.coins.length;
+  const cleanSweepBonus = isCleanSweep ? Math.floor(run.lootCollected * CLEAN_SWEEP_BONUS_FRACTION) : 0;
+  const lootDropped = didEscape ? 0 : Math.floor(run.lootCollected * (1 - BUSTED_LOOT_KEPT_FRACTION));
+  const lootBeforeDogBonus = run.lootCollected + cleanSweepBonus - lootDropped;
+  const roboDogBonus = Math.floor(lootBeforeDogBonus * getRoboDogBonusFraction());
+  const finalPayout = lootBeforeDogBonus + roboDogBonus;
+
+  saveData.money += finalPayout;
+  saveData.totalMoneyStolen += finalPayout;
+  saveData.hacksCompleted += 1;
+  saveData.bestSingleHackPayout = Math.max(saveData.bestSingleHackPayout, finalPayout);
+  writeSaveData();
+  debugLog('Hack ended:', outcomeName, '| grabbed', run.lootCollected, '| sweep bonus', cleanSweepBonus, '| dropped', lootDropped, '| dog bonus', roboDogBonus, '| payout', finalPayout, '| money now', saveData.money);
+
+  if (didEscape) soundEffects.escaped(); else soundEffects.busted();
+
+  const resultTitles = {
+    escaped: isCleanSweep ? 'CLEAN SWEEP!' : 'HACK COMPLETE!',
+    zapped: 'ZAPPED!', traced: 'TRACED!', bailed: 'BAILED OUT',
+  };
+  const resultMessages = {
+    escaped: isCleanSweep ? 'You grabbed every single coin and got away. Legendary.' : 'You got out with the loot. Grab every coin next time for a bonus!',
+    zapped: 'The security bots got you. You dropped half the loot on the way out.',
+    traced: 'Security traced your signal. You dropped half the loot on the way out.',
+    bailed: 'You pulled the plug early and dropped half the loot on the way out.',
+  };
+  document.getElementById('resultBox').classList.toggle('is-bad', !didEscape);
+  document.getElementById('resultTitle').textContent = resultTitles[outcomeName];
+  document.getElementById('resultMessage').textContent = resultMessages[outcomeName];
+  const resultLinesElement = document.getElementById('resultLines');
+  resultLinesElement.replaceChildren();
+  function addResultLine(labelText, amountText, extraClassName) {
+    const lineElement = createElementWithText('div', 'result-line' + (extraClassName ? ' ' + extraClassName : ''));
+    lineElement.appendChild(createElementWithText('span', '', labelText));
+    lineElement.appendChild(createElementWithText('span', '', amountText));
+    resultLinesElement.appendChild(lineElement);
+  }
+  addResultLine('Loot grabbed (' + run.coinsCollectedCount + ' of ' + run.coins.length + ')', formatMoney(run.lootCollected));
+  if (cleanSweepBonus > 0) addResultLine('Clean sweep bonus', '+' + formatMoney(cleanSweepBonus));
+  if (lootDropped > 0) addResultLine('Dropped', '-' + formatMoney(lootDropped));
+  if (roboDogBonus > 0) addResultLine('Robo-Dog Byte found', '+' + formatMoney(roboDogBonus));
+  addResultLine('YOU GET', formatMoney(finalPayout), 'is-total');
+
+  // A short pause before the pop-up, so the player sees what happened in the vault first.
+  window.setTimeout(() => {
+    switchToScreen('result');
+    document.getElementById('resultModal').classList.add('is-open');
+    document.getElementById('resultContinueButton').focus();
+  }, 650);
+}
+
+function returnToHideoutFromResult() {
+  document.getElementById('resultModal').classList.remove('is-open');
+  hackRun = null;
+  activePanelTabName = 'build';   // straight to the shop, because spending the loot is the fun part
+  switchToScreen('hideout');
+  refreshHideoutScreen();
+}
+
+/* ----- Hack HUD (hearts, loot, trace bar). Only touches the page when a value changes. ----- */
+
+const lastHudValues = { shields: -1, loot: -1, coins: -1, tracePercent: -1 };
+
+function refreshHackHud(forceRefresh) {
+  const run = hackRun;
+  if (!run) return;
+  if (forceRefresh || lastHudValues.shields !== run.shieldsRemaining) {
+    lastHudValues.shields = run.shieldsRemaining;
+    const heartsElement = document.getElementById('shieldHearts');
+    heartsElement.replaceChildren();
+    for (let heartIndex = 0; heartIndex < run.shieldsAtStart; heartIndex++) heartsElement.appendChild(createElementWithText('span', heartIndex < run.shieldsRemaining ? '' : 'is-lost', '♥'));
+  }
+  if (forceRefresh || lastHudValues.loot !== run.lootCollected) {
+    lastHudValues.loot = run.lootCollected;
+    document.getElementById('hackLootText').textContent = formatMoney(run.lootCollected);
+  }
+  if (forceRefresh || lastHudValues.coins !== run.coinsCollectedCount) {
+    lastHudValues.coins = run.coinsCollectedCount;
+    document.getElementById('hackCoinCountText').textContent = run.coinsCollectedCount + ' / ' + run.coins.length + ' COINS';
+  }
+  const tracePercent = Math.round(clampNumber(run.traceElapsedSeconds / run.traceLimitSeconds, 0, 1) * 100);
+  if (forceRefresh || lastHudValues.tracePercent !== tracePercent) {
+    lastHudValues.tracePercent = tracePercent;
+    document.getElementById('traceFill').style.width = tracePercent + '%';
+  }
+}
+
+/* ----- Drawing the vault ----- */
+
+function drawHackRun() {
+  const context = drawingContext;
+  const run = hackRun;
+  const arena = getHackArenaRectangle();
+  const pixelsPerUnit = Math.min(arena.width / run.worldWidthUnits, arena.height / run.worldHeightUnits);
+  const worldPixelWidth = run.worldWidthUnits * pixelsPerUnit;
+  const worldPixelHeight = run.worldHeightUnits * pixelsPerUnit;
+  const shakeAmount = run.screenShakeSeconds > 0 ? run.screenShakeSeconds * 18 : 0;
+  const worldOriginX = arena.x + (arena.width - worldPixelWidth) / 2 + randomBetween(-shakeAmount, shakeAmount);
+  const worldOriginY = arena.y + (arena.height - worldPixelHeight) / 2 + randomBetween(-shakeAmount, shakeAmount);
+  const toScreenX = (worldX) => worldOriginX + worldX * pixelsPerUnit;
+  const toScreenY = (worldY) => worldOriginY + worldY * pixelsPerUnit;
+  const botsAreFrozen = run.freezeSecondsRemaining > 0;
+  const traceFraction = clampNumber(run.traceElapsedSeconds / run.traceLimitSeconds, 0, 1);
+
+  context.fillStyle = '#070314';
+  context.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+
+  // Vault floor: a glowing grid, like the inside of a computer.
+  context.fillStyle = '#0d0828';
+  context.fillRect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
+  context.strokeStyle = 'rgba(47, 243, 224, 0.1)';
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let gridX = 0; gridX <= run.worldWidthUnits; gridX++) { context.moveTo(toScreenX(gridX), worldOriginY); context.lineTo(toScreenX(gridX), worldOriginY + worldPixelHeight); }
+  for (let gridY = 0; gridY <= run.worldHeightUnits; gridY++) { context.moveTo(worldOriginX, toScreenY(gridY)); context.lineTo(worldOriginX + worldPixelWidth, toScreenY(gridY)); }
+  context.stroke();
+  // The wall turns from cyan to red as the trace closes in, so danger is visible without reading the bar.
+  context.strokeStyle = traceFraction > 0.75 ? '#ff5a5a' : '#ff3d9a';
+  context.shadowColor = context.strokeStyle;
+  context.shadowBlur = 14;
+  context.lineWidth = 3;
+  context.strokeRect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
+  context.shadowBlur = 0;
+
+  // Exit pad.
+  const exitScreenX = toScreenX(run.exit.x);
+  const exitScreenY = toScreenY(run.exit.y);
+  const exitPixelRadius = EXIT_RADIUS_UNITS * pixelsPerUnit;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  if (run.exit.isOpen) {
+    for (let ringIndex = 0; ringIndex < 3; ringIndex++) {
+      const ringPhase = (animationClockSeconds * 0.9 + ringIndex / 3) % 1;
+      context.strokeStyle = 'rgba(94, 255, 140, ' + (1 - ringPhase).toFixed(2) + ')';
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(exitScreenX, exitScreenY, exitPixelRadius * (0.3 + ringPhase), 0, Math.PI * 2);
+      context.stroke();
+    }
+    context.fillStyle = '#5eff8c';
+    context.font = '700 ' + (pixelsPerUnit * 0.42) + 'px "Bungee", "Arial Black", sans-serif';
+    context.fillText('EXIT', exitScreenX, exitScreenY);
+  } else {
+    context.strokeStyle = 'rgba(179, 166, 214, 0.5)';
+    context.setLineDash([6, 6]);
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(exitScreenX, exitScreenY, exitPixelRadius, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = 'rgba(179, 166, 214, 0.7)';
+    context.font = '700 ' + (pixelsPerUnit * 0.26) + 'px "Chakra Petch", sans-serif';
+    const coinsStillNeeded = Math.max(0, Math.ceil(run.coins.length * EXIT_OPENS_AT_COLLECTED_FRACTION) - run.coinsCollectedCount);
+    context.fillText('EXIT LOCKED', exitScreenX, exitScreenY - pixelsPerUnit * 0.18);
+    context.fillText(coinsStillNeeded + ' MORE', exitScreenX, exitScreenY + pixelsPerUnit * 0.2);
+  }
+
+  // Coins and gems.
+  for (const coin of run.coins) {
+    if (coin.isCollected) continue;
+    const coinScreenX = toScreenX(coin.x);
+    const coinScreenY = toScreenY(coin.y) + Math.sin(animationClockSeconds * 4 + coin.wobbleOffset) * pixelsPerUnit * 0.05;
+    if (coin.isGem) {
+      const gemPixelRadius = GEM_RADIUS_UNITS * pixelsPerUnit;
+      context.save();
+      context.translate(coinScreenX, coinScreenY);
+      context.rotate(Math.sin(animationClockSeconds * 2 + coin.wobbleOffset) * 0.3);
+      context.shadowColor = '#2ff3e0';
+      context.shadowBlur = 16;
+      context.fillStyle = '#2ff3e0';
+      context.beginPath();
+      context.moveTo(0, -gemPixelRadius);
+      context.lineTo(gemPixelRadius * 0.8, 0);
+      context.lineTo(0, gemPixelRadius);
+      context.lineTo(-gemPixelRadius * 0.8, 0);
+      context.closePath();
+      context.fill();
+      context.shadowBlur = 0;
+      context.fillStyle = '#eaffff';
+      context.beginPath();
+      context.moveTo(0, -gemPixelRadius);
+      context.lineTo(gemPixelRadius * 0.8, 0);
+      context.lineTo(0, -gemPixelRadius * 0.15);
+      context.closePath();
+      context.fill();
+      context.restore();
+    } else {
+      const coinPixelRadius = COIN_RADIUS_UNITS * pixelsPerUnit;
+      context.fillStyle = '#b37a00';
+      context.beginPath();
+      context.arc(coinScreenX, coinScreenY, coinPixelRadius, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = '#ffc94d';
+      context.beginPath();
+      context.arc(coinScreenX, coinScreenY, coinPixelRadius * 0.82, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = '#7a5200';
+      context.font = '700 ' + (coinPixelRadius * 1.15) + 'px "Chakra Petch", sans-serif';
+      context.fillText('$', coinScreenX, coinScreenY + coinPixelRadius * 0.06);
+    }
+  }
+
+  // Freeze pickup.
+  if (run.freezePickup) {
+    const pickupScreenX = toScreenX(run.freezePickup.x);
+    const pickupScreenY = toScreenY(run.freezePickup.y);
+    const pickupPixelRadius = pixelsPerUnit * (0.45 + 0.05 * Math.sin(animationClockSeconds * 6));
+    context.shadowColor = '#7fd0ff';
+    context.shadowBlur = 18;
+    context.fillStyle = '#1b3f7a';
+    context.strokeStyle = '#7fd0ff';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(pickupScreenX, pickupScreenY, pickupPixelRadius, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    context.shadowBlur = 0;
+    context.fillStyle = '#eaffff';
+    context.font = '700 ' + (pixelsPerUnit * 0.5) + 'px "Chakra Petch", sans-serif';
+    context.fillText('❄', pickupScreenX, pickupScreenY + 1);
+  }
+
+  // Security bots.
+  for (const bot of run.bots) {
+    const botScreenX = toScreenX(bot.x);
+    const botScreenY = toScreenY(bot.y);
+    const botPixelRadius = BOT_RADIUS_UNITS * pixelsPerUnit;
+    const botBodyColor = botsAreFrozen ? '#7fb6ff' : bot.kind === 'chaser' ? '#d04dff' : '#ff5a5a';
+    const angleToPlayer = Math.atan2(run.player.y - bot.y, run.player.x - bot.x);
+    context.save();
+    context.translate(botScreenX, botScreenY);
+    context.shadowColor = botBodyColor;
+    context.shadowBlur = 12;
+    context.fillStyle = botBodyColor;
+    context.beginPath();
+    if (bot.kind === 'chaser') {
+      // Hunter bots are arrowheads that always point at the player.
+      context.rotate(angleToPlayer);
+      context.moveTo(botPixelRadius * 1.15, 0);
+      context.lineTo(-botPixelRadius * 0.8, -botPixelRadius * 0.9);
+      context.lineTo(-botPixelRadius * 0.4, 0);
+      context.lineTo(-botPixelRadius * 0.8, botPixelRadius * 0.9);
+      context.closePath();
+      context.fill();
+      context.rotate(-angleToPlayer);
+    } else {
+      // Bouncer bots are spinning spiky squares.
+      context.rotate(bot.spinAngle);
+      context.rect(-botPixelRadius * 0.8, -botPixelRadius * 0.8, botPixelRadius * 1.6, botPixelRadius * 1.6);
+      context.fill();
+      context.rotate(Math.PI / 4);
+      context.fillRect(-botPixelRadius * 0.8, -botPixelRadius * 0.8, botPixelRadius * 1.6, botPixelRadius * 1.6);
+      context.rotate(-bot.spinAngle - Math.PI / 4);
+    }
+    context.shadowBlur = 0;
+    // One big eye that watches the player. Creepy, but it also shows kids the bots are "looking" for them.
+    context.fillStyle = '#ffffff';
+    context.beginPath();
+    context.arc(0, 0, botPixelRadius * 0.42, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#0d0620';
+    context.beginPath();
+    context.arc(Math.cos(angleToPlayer) * botPixelRadius * 0.16, Math.sin(angleToPlayer) * botPixelRadius * 0.16, botPixelRadius * 0.2, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  // Coin magnet range ring, so the upgrade is something the player can see working.
+  const playerScreenX = toScreenX(run.player.x);
+  const playerScreenY = toScreenY(run.player.y);
+  if (run.magnetRadius > 0 && run.phase !== 'ended') {
+    context.strokeStyle = 'rgba(255, 201, 77, 0.18)';
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(playerScreenX, playerScreenY, run.magnetRadius * pixelsPerUnit, 0, Math.PI * 2);
+    context.stroke();
+  }
+
+  // The player. Blinks while invulnerable after a hit. Hidden after getting zapped.
+  const playerIsBlinkedOff = run.player.invulnerableSeconds > 0 && Math.floor(animationClockSeconds * 14) % 2 === 0;
+  const playerIsGone = run.phase === 'ended' && run.outcome !== 'bailed' && run.outcome !== 'traced' && run.secondsSinceEnded > 0.05;
+  if (!playerIsBlinkedOff && !playerIsGone) {
+    const playerSpeedNow = Math.hypot(run.player.velocityX, run.player.velocityY);
+    const flameLength = playerSpeedNow > 0.5 ? 0.35 + 0.25 * Math.sin(animationClockSeconds * 40) : 0;
+    drawPlayerShip(context, playerScreenX, playerScreenY, PLAYER_RADIUS_UNITS * pixelsPerUnit * 1.15, run.player.facingAngle, flameLength);
+  }
+
+  // Particles and floating money text.
+  for (const particle of run.particles) {
+    context.globalAlpha = clampNumber(particle.lifeSeconds / 0.5, 0, 1);
+    context.fillStyle = particle.color;
+    context.fillRect(toScreenX(particle.x) - 2, toScreenY(particle.y) - 2, 4, 4);
+  }
+  context.font = '700 ' + (pixelsPerUnit * 0.4) + 'px "Chakra Petch", sans-serif';
+  for (const floatingText of run.floatingTexts) {
+    context.globalAlpha = clampNumber(floatingText.lifeSeconds / 0.5, 0, 1);
+    context.fillStyle = floatingText.color;
+    context.fillText(floatingText.text, toScreenX(floatingText.x), toScreenY(floatingText.y));
+  }
+  context.globalAlpha = 1;
+
+  // Red pulse over everything when the trace is almost complete.
+  if (traceFraction > 0.75 && run.phase === 'playing') {
+    const pulseStrength = (traceFraction - 0.75) / 0.25 * (0.08 + 0.07 * Math.sin(animationClockSeconds * 10));
+    context.fillStyle = 'rgba(255, 60, 60, ' + pulseStrength.toFixed(3) + ')';
+    context.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+  }
+  if (botsAreFrozen) {
+    context.fillStyle = 'rgba(127, 208, 255, 0.06)';
+    context.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+  }
+
+  // Big center text: the countdown, then short banners like "EXIT OPEN!".
+  let centerText = '';
+  if (run.phase === 'countdown' && run.countdownSecondsRemaining <= 3) centerText = String(Math.max(1, Math.ceil(run.countdownSecondsRemaining)));
+  else if (run.bannerSecondsRemaining > 0) centerText = run.bannerText;
+  if (centerText) {
+    const bannerFontSize = clampNumber(canvasWidthCssPixels / Math.max(6, centerText.length * 0.72), 18, run.phase === 'countdown' ? 110 : 56);
+    context.font = bannerFontSize + 'px "Bungee", "Arial Black", sans-serif';
+    context.lineWidth = Math.max(4, bannerFontSize * 0.12);
+    context.strokeStyle = '#0d0620';
+    context.fillStyle = '#ffc94d';
+    const bannerY = run.phase === 'countdown' ? arena.y + arena.height * 0.68 : arena.y + arena.height * 0.3;
+    context.strokeText(centerText, canvasWidthCssPixels / 2, bannerY);
+    context.fillText(centerText, canvasWidthCssPixels / 2, bannerY);
+  }
+
+  // Touch joystick.
+  if (touchJoystick.isActive && run.phase !== 'ended') {
+    context.strokeStyle = 'rgba(246, 240, 255, 0.35)';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(touchJoystick.originX, touchJoystick.originY, JOYSTICK_MAX_RADIUS_PIXELS, 0, Math.PI * 2);
+    context.stroke();
+    const stickOffsetX = touchJoystick.currentX - touchJoystick.originX;
+    const stickOffsetY = touchJoystick.currentY - touchJoystick.originY;
+    const stickDistance = Math.max(1, Math.hypot(stickOffsetX, stickOffsetY));
+    const stickClamp = Math.min(1, JOYSTICK_MAX_RADIUS_PIXELS / stickDistance);
+    context.fillStyle = 'rgba(47, 243, 224, 0.55)';
+    context.beginPath();
+    context.arc(touchJoystick.originX + stickOffsetX * stickClamp, touchJoystick.originY + stickOffsetY * stickClamp, 20, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
+/* -------------------------------------------------------------------------------------
+   6. INPUT, MAIN LOOP, AND STARTUP
+   ------------------------------------------------------------------------------------- */
+
+gameCanvas.addEventListener('pointerdown', (pointerEvent) => {
+  ensureAudioContextStarted();
+  if (currentScreenName !== 'hack' || !hackRun || hackRun.phase === 'ended') return;
+  touchJoystick.isActive = true;
+  touchJoystick.pointerId = pointerEvent.pointerId;
+  touchJoystick.originX = touchJoystick.currentX = pointerEvent.clientX;
+  touchJoystick.originY = touchJoystick.currentY = pointerEvent.clientY;
+  try { gameCanvas.setPointerCapture(pointerEvent.pointerId); } catch (captureError) { /* not supported everywhere; the game still works */ }
+  pointerEvent.preventDefault();
+});
+gameCanvas.addEventListener('pointermove', (pointerEvent) => {
+  if (!touchJoystick.isActive || pointerEvent.pointerId !== touchJoystick.pointerId) return;
+  touchJoystick.currentX = pointerEvent.clientX;
+  touchJoystick.currentY = pointerEvent.clientY;
+});
+function releaseJoystick(pointerEvent) { if (pointerEvent.pointerId === touchJoystick.pointerId) touchJoystick.isActive = false; }
+gameCanvas.addEventListener('pointerup', releaseJoystick);
+gameCanvas.addEventListener('pointercancel', releaseJoystick);
+
+const MOVEMENT_KEY_CODES = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
+window.addEventListener('keydown', (keyEvent) => {
+  if (currentScreenName === 'hack' && MOVEMENT_KEY_CODES.includes(keyEvent.code)) {
+    keysCurrentlyDown.add(keyEvent.code);
+    keyEvent.preventDefault();   // stop the arrow keys from scrolling the page mid-hack
+  }
+});
+window.addEventListener('keyup', (keyEvent) => keysCurrentlyDown.delete(keyEvent.code));
+window.addEventListener('blur', () => { keysCurrentlyDown.clear(); touchJoystick.isActive = false; });
+window.addEventListener('resize', resizeCanvasToWindow);
+
+document.getElementById('playButton').addEventListener('click', () => {
+  ensureAudioContextStarted();
+  saveData.hackerName = document.getElementById('hackerNameInput').value.trim().slice(0, 12);
+  writeSaveData();
+  soundEffects.exitOpen();
+  activePanelTabName = 'banks';
+  switchToScreen('hideout');
+  refreshHideoutScreen();
+});
+document.getElementById('tabBanks').addEventListener('click', () => { activePanelTabName = 'banks'; soundEffects.click(); document.getElementById('panelList').scrollTop = 0; refreshHideoutScreen(); });
+document.getElementById('tabBuild').addEventListener('click', () => { activePanelTabName = 'build'; soundEffects.click(); document.getElementById('panelList').scrollTop = 0; refreshHideoutScreen(); });
+document.getElementById('soundButton').addEventListener('click', () => {
+  saveData.soundMuted = !saveData.soundMuted;
+  writeSaveData();
+  ensureAudioContextStarted();
+  soundEffects.click();
+  refreshHideoutScreen();
+});
+document.getElementById('bailButton').addEventListener('click', () => { if (hackRun && hackRun.phase !== 'ended') endHackRun('bailed'); });
+document.getElementById('resultContinueButton').addEventListener('click', returnToHideoutFromResult);
+document.getElementById('winCloseButton').addEventListener('click', () => document.getElementById('winModal').classList.remove('is-open'));
+
+// Settings pop-up. The erase button needs two taps because confirm() pop-ups are blocked in some embeds
+// and a single tap would be far too easy for small fingers to hit by accident.
+let resetButtonIsArmed = false;
+document.getElementById('settingsButton').addEventListener('click', () => {
+  resetButtonIsArmed = false;
+  document.getElementById('resetButton').textContent = 'Erase my game and start over';
+  const statsLinesElement = document.getElementById('statsLines');
+  statsLinesElement.replaceChildren();
+  [['Hacks done', String(saveData.hacksCompleted)], ['Total loot ever', formatMoney(saveData.totalMoneyStolen)], ['Best single hack', formatMoney(saveData.bestSingleHackPayout)]].forEach(([labelText, valueText]) => {
+    const lineElement = createElementWithText('div', 'result-line');
+    lineElement.appendChild(createElementWithText('span', '', labelText));
+    lineElement.appendChild(createElementWithText('span', '', valueText));
+    statsLinesElement.appendChild(lineElement);
+  });
+  document.getElementById('settingsModal').classList.add('is-open');
+});
+document.getElementById('settingsCloseButton').addEventListener('click', () => document.getElementById('settingsModal').classList.remove('is-open'));
+document.getElementById('resetButton').addEventListener('click', () => {
+  if (!resetButtonIsArmed) {
+    resetButtonIsArmed = true;
+    document.getElementById('resetButton').textContent = 'Tap again to erase everything';
+    return;
+  }
+  debugLog('Save erased by the player.');
+  const keepSoundMuted = saveData.soundMuted;
+  saveData = createFreshSaveData();
+  saveData.soundMuted = keepSoundMuted;
+  writeSaveData();
+  document.getElementById('settingsModal').classList.remove('is-open');
+  document.getElementById('hackerNameInput').value = '';
+  switchToScreen('title');
+});
+
+let previousFrameTimestampMs = 0;
+function runGameLoopFrame(frameTimestampMs) {
+  // Clamp the time step so switching tabs and coming back does not teleport bots across the vault.
+  const deltaSeconds = Math.min(0.05, Math.max(0, (frameTimestampMs - previousFrameTimestampMs) / 1000));
+  previousFrameTimestampMs = frameTimestampMs;
+  animationClockSeconds += deltaSeconds;
+
+  if ((currentScreenName === 'hack' || currentScreenName === 'result') && hackRun) {
+    updateHackRun(deltaSeconds);
+    if (hackRun) { drawHackRun(); refreshHackHud(false); }
+  } else {
+    drawingContext.fillStyle = '#0d0620';
+    drawingContext.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+    drawHideoutScene(deltaSeconds);
+  }
+  window.requestAnimationFrame(runGameLoopFrame);
+}
+
+function startGame() {
+  loadSaveData();
+  document.getElementById('hackerNameInput').value = saveData.hackerName || '';
+  document.getElementById('titleCredit').textContent = GAME_IDEA_CREDIT_NAME ? 'Game idea by ' + GAME_IDEA_CREDIT_NAME : '';
+  resizeCanvasToWindow();
+  switchToScreen('title');
+  window.requestAnimationFrame(runGameLoopFrame);
+  debugLog('Game ready. Try spaceHackerDebug.addMoney(1000) in the console.');
+}
+
+// Handy tools for testing from the browser console (and for the occasional cheat code).
+window.spaceHackerDebug = {
+  addMoney(amount) { saveData.money += amount; writeSaveData(); if (currentScreenName === 'hideout') refreshHideoutScreen(); debugLog('Cheat: added', amount, '| money now', saveData.money); return saveData.money; },
+  getSaveData() { return JSON.parse(JSON.stringify(saveData)); },
+  getHackRun() { return hackRun; },
+  startHackByIndex(bankIndex) { startHackRun(BANK_LIST[bankIndex]); },
+  endHack(outcomeName) { endHackRun(outcomeName || 'escaped'); },
+};
+
+startGame();
+</script>
+</body>
+</html>
