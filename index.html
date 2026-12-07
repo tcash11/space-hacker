@@ -1,0 +1,2442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Space Hacker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  /* Design plan: one neon night world. The canvas is the whole screen (LA parking lot or the
+     bank vault), and small glass panels float on top of it for menus. Single dark theme on purpose. */
+  :root {
+    color-scheme: dark;
+    --night: #0d0620;
+    --panel: #170d33;
+    --panel-edge: #3b2a6e;
+    --ink: #f6f0ff;
+    --muted: #b3a6d6;
+    --pink: #ff3d9a;
+    --cyan: #2ff3e0;
+    --gold: #ffc94d;
+    --danger: #ff5a5a;
+    --font-display: "Bungee", "Arial Black", Impact, sans-serif;
+    --font-body: "Chakra Petch", "Trebuchet MS", system-ui, sans-serif;
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--night); color: var(--ink); font-family: var(--font-body); font-weight: 500;
+    overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; border: 0; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+
+  #gameCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  /* Each screen is shown or hidden by the data-screen attribute that JavaScript sets on <body>. */
+  .screen-layer { display: none; }
+  body[data-screen="title"] #titleScreen { display: flex; }
+  body[data-screen="hideout"] #hideoutHud, body[data-screen="hideout"] #hideoutPanel { display: flex; }
+  body[data-screen="hack"] #hackHud, body[data-screen="result"] #hackHud { display: block; }
+
+  .big-button {
+    font-family: var(--font-display); font-size: 1.25rem; letter-spacing: 0.04em; color: #1a0520;
+    background: linear-gradient(180deg, #ffe08a, var(--gold)); padding: 14px 34px; border-radius: 14px;
+    box-shadow: 0 5px 0 #b37a00, 0 0 26px rgba(255, 201, 77, 0.55);
+  }
+  .big-button:active { transform: translateY(3px); box-shadow: 0 2px 0 #b37a00, 0 0 18px rgba(255, 201, 77, 0.5); }
+</style>
+</head>
+<body data-screen="title">
+
+<canvas id="gameCanvas" aria-label="Space Hacker game screen"></canvas>
+
+<!-- ============================ TITLE SCREEN ============================ -->
+<style>
+  #titleScreen {
+    position: absolute; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    padding: 24px 20px; text-align: center; overflow-y: auto;
+    background: linear-gradient(180deg, rgba(13, 6, 32, 0.25) 0%, rgba(13, 6, 32, 0.82) 62%, rgba(13, 6, 32, 0.95) 100%);
+  }
+  #titleScreen h1 {
+    font-family: var(--font-display); font-weight: 400; margin: 0; line-height: 0.95; text-wrap: balance;
+    font-size: clamp(2.6rem, 13vw, 5.5rem); color: var(--cyan);
+    text-shadow: 0 0 18px rgba(47, 243, 224, 0.8), 4px 4px 0 var(--pink);
+  }
+  .title-where { font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); font-size: 0.85rem; margin: 0; }
+  .title-story { max-width: 30ch; margin: 0; font-size: 1.08rem; line-height: 1.45; color: var(--ink); }
+  .title-credit { margin: 0; color: var(--muted); font-size: 0.85rem; }
+  .name-row { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .name-row label { font-size: 0.75rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+  #hackerNameInput {
+    font-family: var(--font-body); font-weight: 700; font-size: 1.05rem; text-align: center; color: var(--ink);
+    background: rgba(23, 13, 51, 0.9); border: 2px solid var(--panel-edge); border-radius: 10px; padding: 9px 12px; width: 210px;
+    user-select: text; -webkit-user-select: text;
+  }
+</style>
+<div id="titleScreen" class="screen-layer">
+  <p class="title-where">Los Angeles &middot; Year 1,002,026</p>
+  <h1>SPACE<br>HACKER</h1>
+  <p class="title-story">You are a space hacker robbing digital banks and building your hideout with the money. Your hideout is in a parking lot in LA, 1000 thousand years from now.</p>
+  <div class="name-row">
+    <label for="hackerNameInput">Your hacker name</label>
+    <input id="hackerNameInput" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Type a name">
+  </div>
+  <button id="playButton" class="big-button" type="button">PLAY</button>
+  <p id="titleCredit" class="title-credit"></p>
+</div>
+
+<!-- ============================ HIDEOUT SCREEN ============================ -->
+<style>
+  #hideoutHud { position: absolute; top: 12px; left: 12px; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
+  .money-pill {
+    display: flex; align-items: center; gap: 8px; padding: 7px 16px 7px 9px; border-radius: 999px;
+    background: rgba(13, 6, 32, 0.78); border: 2px solid var(--gold);
+    font-family: var(--font-display); font-size: 1.35rem; color: var(--gold); font-variant-numeric: tabular-nums;
+  }
+  .coin-dot { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c4, var(--gold) 55%, #b37a00); flex: none; }
+  .hideout-name { padding: 4px 12px; border-radius: 999px; background: rgba(13, 6, 32, 0.7); font-size: 0.82rem; font-weight: 700; color: var(--cyan); letter-spacing: 0.06em; }
+
+  /* Phone held upright: the panel is the bottom half. Sideways or desktop: it docks on the right. */
+  #hideoutPanel {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 52%; flex-direction: column;
+    background: linear-gradient(180deg, rgba(23, 13, 51, 0.97), rgba(13, 6, 32, 0.99));
+    border-top: 3px solid var(--pink); box-shadow: 0 -8px 30px rgba(255, 61, 154, 0.25);
+  }
+  @media (orientation: landscape) and (min-width: 700px) {
+    #hideoutPanel { left: auto; top: 0; height: auto; width: min(430px, 44%); border-top: 0; border-left: 3px solid var(--pink); box-shadow: -8px 0 30px rgba(255, 61, 154, 0.25); }
+  }
+  .panel-tabs { display: flex; gap: 8px; padding: 10px 12px 8px; align-items: center; flex: none; }
+  .tab-button {
+    flex: 1; font-family: var(--font-display); font-size: 0.95rem; padding: 10px 6px; border-radius: 10px;
+    background: #24164d; color: var(--muted); border: 2px solid transparent;
+  }
+  .tab-button[aria-selected="true"] { background: var(--pink); color: #1a0520; box-shadow: 0 0 18px rgba(255, 61, 154, 0.5); }
+  .icon-button { flex: none; width: 42px; height: 42px; border-radius: 10px; background: #24164d; font-size: 1.15rem; }
+  .panel-list { flex: 1; overflow-y: auto; padding: 4px 12px 18px; display: flex; flex-direction: column; gap: 8px; -webkit-overflow-scrolling: touch; }
+  .list-heading { margin: 8px 2px 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.2em; color: var(--muted); }
+
+  .card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: #1f1344; border: 2px solid var(--panel-edge); }
+  .card.is-locked { opacity: 0.55; }
+  .card-emoji { font-size: 2rem; width: 44px; text-align: center; flex: none; line-height: 1; }
+  .card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .card-name { font-weight: 700; font-size: 1rem; line-height: 1.2; }
+  .card-detail { font-size: 0.82rem; color: var(--muted); line-height: 1.3; }
+  .card-detail strong { color: var(--gold); font-weight: 700; }
+  .level-pips { display: flex; gap: 4px; margin-top: 3px; }
+  .level-pip { width: 14px; height: 5px; border-radius: 3px; background: #3b2a6e; }
+  .level-pip.is-filled { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+  .danger-dots { color: var(--danger); letter-spacing: 2px; font-size: 0.7rem; }
+  .hazard-list { color: var(--muted); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; line-height: 1.3; }
+  .bank-stars { font-size: 1rem; letter-spacing: 3px; line-height: 1.1; color: #4a3a80; }
+  .bank-stars .is-earned { color: var(--gold); text-shadow: 0 0 8px rgba(255, 201, 77, 0.7); }
+  .card-action {
+    flex: none; font-family: var(--font-display); font-size: 0.9rem; padding: 10px 12px; border-radius: 10px; min-width: 82px;
+    background: var(--gold); color: #1a0520; box-shadow: 0 3px 0 #b37a00; font-variant-numeric: tabular-nums;
+  }
+  .card-action.is-hack { background: var(--pink); box-shadow: 0 3px 0 #a3125a; }
+  .card-action:active { transform: translateY(2px); }
+  .card-action:disabled { background: #33255e; color: var(--muted); box-shadow: none; cursor: default; transform: none; }
+</style>
+<div id="hideoutHud" class="screen-layer">
+  <div class="money-pill"><span class="coin-dot"></span><span id="moneyText">$0</span></div>
+  <div id="hideoutNameText" class="hideout-name"></div>
+</div>
+<div id="hideoutPanel" class="screen-layer">
+  <div class="panel-tabs" role="tablist">
+    <button id="tabBanks" class="tab-button" type="button" role="tab" aria-selected="true">HACK A BANK</button>
+    <button id="tabBuild" class="tab-button" type="button" role="tab" aria-selected="false">BUILD</button>
+    <button id="soundButton" class="icon-button" type="button" aria-label="Sound on or off">🔊</button>
+    <button id="settingsButton" class="icon-button" type="button" aria-label="Settings">⚙️</button>
+  </div>
+  <div id="panelList" class="panel-list"></div>
+</div>
+
+<!-- ============================ HACK SCREEN HUD ============================ -->
+<style>
+  #hackHud { position: absolute; top: 0; left: 0; right: 0; padding: 8px 12px 0; pointer-events: none; }
+  .hack-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #shieldHearts { font-size: 1.35rem; letter-spacing: 2px; color: var(--pink); text-shadow: 0 0 8px rgba(255, 61, 154, 0.8); white-space: nowrap; }
+  #shieldHearts .is-lost { color: #3b2a6e; text-shadow: none; }
+  .hack-loot { font-family: var(--font-display); color: var(--gold); font-size: 1.2rem; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.1; }
+  .hack-loot small { display: block; font-family: var(--font-body); font-weight: 700; font-size: 0.72rem; color: var(--ink); letter-spacing: 0.08em; }
+  #bailButton { pointer-events: auto; background: #24164d; border: 2px solid var(--panel-edge); border-radius: 9px; padding: 7px 10px; font-weight: 700; font-size: 0.75rem; letter-spacing: 0.08em; }
+  .trace-track { margin-top: 6px; height: 14px; border-radius: 7px; background: #24164d; border: 2px solid var(--panel-edge); overflow: hidden; position: relative; }
+  #traceFill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--cyan), var(--gold) 55%, var(--danger)); }
+  .trace-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.2em; color: var(--ink); text-shadow: 0 1px 2px #000; }
+  #hackHint {
+    position: absolute; left: 50%; top: 42vh; transform: translate(-50%, -50%); width: min(86vw, 380px); text-align: center;
+    background: rgba(13, 6, 32, 0.86); border: 2px solid var(--cyan); border-radius: 14px; padding: 14px 16px; font-size: 1rem; line-height: 1.45; display: none;
+  }
+  #hackHint strong { color: var(--gold); }
+</style>
+<div id="hackHud" class="screen-layer">
+  <div class="hack-row">
+    <div id="shieldHearts" aria-label="Shields left"></div>
+    <div class="hack-loot"><span id="hackLootText">$0</span><small id="hackCoinCountText">0 / 0 COINS</small></div>
+    <button id="bailButton" type="button">BAIL OUT</button>
+  </div>
+  <div class="trace-track"><div id="traceFill"></div><div class="trace-label">SECURITY TRACE</div></div>
+  <div id="hackHint"></div>
+</div>
+
+<!-- ============================ POP-UP WINDOWS ============================ -->
+<style>
+  .modal-backdrop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(13, 6, 32, 0.72); }
+  .modal-backdrop.is-open { display: flex; }
+  .modal-box {
+    width: min(92vw, 380px); max-height: 90%; overflow-y: auto; background: var(--panel); border: 3px solid var(--cyan); border-radius: 18px;
+    padding: 22px 20px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center;
+    box-shadow: 0 0 40px rgba(47, 243, 224, 0.35);
+  }
+  .modal-box h2 { font-family: var(--font-display); font-weight: 400; margin: 0; font-size: 1.7rem; line-height: 1.05; color: var(--cyan); text-wrap: balance; }
+  .modal-box.is-bad { border-color: var(--danger); box-shadow: 0 0 40px rgba(255, 90, 90, 0.35); }
+  .modal-box.is-bad h2 { color: var(--danger); }
+  .modal-box p { margin: 0; line-height: 1.4; color: var(--ink); }
+  .result-lines { width: 100%; display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
+  .result-line { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+  .result-line.is-total { border-top: 2px solid var(--panel-edge); padding-top: 8px; color: var(--gold); font-family: var(--font-display); font-size: 1.3rem; }
+  .star-row { width: 100%; display: flex; justify-content: center; gap: 6px; }
+  .star-badge { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; color: #5a4a8c; position: relative; }
+  .star-badge .star-shape { font-size: 2rem; line-height: 1; }
+  .star-badge.is-earned { color: var(--gold); }
+  .star-badge.is-earned .star-shape { text-shadow: 0 0 12px rgba(255, 201, 77, 0.9); }
+  .star-badge.is-new .star-shape { animation: starPop 0.6s ease-out 0.7s both; }
+  .star-badge.is-new::after { content: 'NEW!'; color: var(--cyan); font-size: 0.6rem; }
+  @keyframes starPop { 0% { transform: scale(0.2) rotate(-40deg); opacity: 0; } 70% { transform: scale(1.5) rotate(10deg); opacity: 1; } 100% { transform: scale(1) rotate(0deg); opacity: 1; } }
+  .plain-button { background: #24164d; border: 2px solid var(--panel-edge); border-radius: 10px; padding: 10px 16px; font-weight: 700; width: 100%; }
+  .plain-button.is-danger { border-color: var(--danger); color: var(--danger); }
+</style>
+<div id="resultModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+  <div id="resultBox" class="modal-box">
+    <h2 id="resultTitle"></h2>
+    <p id="resultMessage"></p>
+    <div id="resultLines" class="result-lines"></div>
+    <div id="resultStars" class="star-row"></div>
+    <button id="resultContinueButton" class="big-button" type="button">BACK TO HIDEOUT</button>
+  </div>
+</div>
+<div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal-box">
+    <h2 id="settingsTitle">SETTINGS</h2>
+    <div id="statsLines" class="result-lines"></div>
+    <button id="resetButton" class="plain-button is-danger" type="button">Erase my game and start over</button>
+    <button id="settingsCloseButton" class="plain-button" type="button">Close</button>
+  </div>
+</div>
+<div id="winModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+  <div class="modal-box">
+    <h2 id="winTitle">ULTIMATE HIDEOUT!</h2>
+    <p>You bought the Getaway Rocket for 1000 thousand dollars. Your parking lot is now the coolest hideout in the galaxy.</p>
+    <p>You can keep hacking banks for as long as you want.</p>
+    <button id="winCloseButton" class="big-button" type="button">AWESOME</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* =====================================================================================
+   SPACE HACKER
+   Original game idea: a handwritten page that says
+   "You are a space hacker robbing digital banks, building your hide out with your money.
+    Your hide out is in a parking lot in LA in 1000 thousand years."
+
+   HOW THIS FILE IS ORGANIZED (top to bottom):
+     1. GAME SETTINGS  <- the fun part to edit: banks, prices, upgrades, speeds
+     2. Save data (remembers money and upgrades in the browser)
+     3. Sound effects
+     4. Hideout screen (the parking lot scene, the bank list, the build shop)
+     5. Hack mini-game (the vault you fly around in: gimmicks, enemies, power-ups, combos)
+     6. Main loop and startup
+
+   Everything is plain JavaScript in one file on purpose, so it can be hosted anywhere
+   (GitHub Pages, Netlify, a USB stick) with zero build step.
+   ===================================================================================== */
+
+/* -------------------------------------------------------------------------------------
+   1. GAME SETTINGS
+   ------------------------------------------------------------------------------------- */
+
+// Turn this off to silence the console. Left on by default so every important event
+// (purchases, hack results, saves) can be traced in the browser dev tools.
+const DEBUG_LOGGING_ENABLED = true;
+
+// Put the game designer's name here and it shows up on the title screen.
+// Left empty by default so a kid's name is never published by accident.
+const GAME_IDEA_CREDIT_NAME = '';
+
+// Changing this key starts everyone on a fresh save. Bump the number if the save format changes.
+const SAVE_STORAGE_KEY = 'spaceHackerSave_v1';
+
+const STARTING_MONEY = 0;
+const BASE_PLAYER_SPEED_UNITS_PER_SECOND = 5.2;
+const BASE_SHIELD_COUNT = 3;
+const GEMS_PER_BANK = 2;                 // Gems are the big prizes. Each one is worth several coins.
+const GEM_VALUE_MULTIPLIER = 5;
+const CLEAN_SWEEP_BONUS_FRACTION = 0.5;  // Grab every coin and gem, then escape: +50% loot.
+const BUSTED_LOOT_KEPT_FRACTION = 0.5;   // Getting caught never takes saved money. It only halves this run's loot.
+const EXIT_OPENS_AT_COLLECTED_FRACTION = 0.5;
+
+// Each bank is one level of the hack mini-game. Add a new object to add a new bank.
+// requiredHideoutLevel: 0 = Cardboard Box, 1 = Tent, 2 = Hacker Van, and so on.
+// gimmick: the special trick of that vault. Pick one from GIMMICK_INFO just below.
+// turretCount, splitterBotCount, hasBoss: the extra enemies (all optional, leave them out for none).
+const BANK_LIST = [
+  { id: 'pluto',     name: 'Piggy Bank of Pluto',    emoji: '🐷', tagline: 'Tiny, cold, and barely guarded.',        requiredHideoutLevel: 0, coinCount: 10, coinValue: 10,   bouncerBotCount: 2, chaserBotCount: 0, botSpeed: 1.9, traceSeconds: 45, gimmick: 'none' },
+  { id: 'moon',      name: 'Moon Credit Union',      emoji: '🌙', tagline: 'Low gravity. Bouncy guards.',            requiredHideoutLevel: 1, coinCount: 12, coinValue: 30,   bouncerBotCount: 3, chaserBotCount: 0, botSpeed: 2.6, traceSeconds: 42, gimmick: 'lowGravity' },
+  { id: 'mars',      name: 'Mars Mega Bank',         emoji: '🔴', tagline: 'First bank with a hunter bot.',          requiredHideoutLevel: 2, coinCount: 14, coinValue: 100,  bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.0, traceSeconds: 44, gimmick: 'laserGates' },
+  { id: 'saturn',    name: 'Saturn Savings & Rings', emoji: '🪐', tagline: 'Rings of lasers. Real ones this time.',  requiredHideoutLevel: 3, coinCount: 16, coinValue: 350,  bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.3, traceSeconds: 48, gimmick: 'laserRings', turretCount: 1 },
+  { id: 'galactic',  name: 'Galactic Reserve',       emoji: '🌌', tagline: 'The whole galaxy keeps its money here.', requiredHideoutLevel: 4, coinCount: 18, coinValue: 1200, bouncerBotCount: 3, chaserBotCount: 2, botSpeed: 3.6, traceSeconds: 52, gimmick: 'laserSweep', turretCount: 1, splitterBotCount: 1 },
+  { id: 'blackhole', name: 'Black Hole Vault',       emoji: '🕳️', tagline: 'Nothing escapes. Except you.',           requiredHideoutLevel: 5, coinCount: 20, coinValue: 4000, bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 4.0, traceSeconds: 56, gimmick: 'gravityWell', turretCount: 2, splitterBotCount: 1, hasBoss: true },
+];
+
+// VAULT GIMMICKS. The name shows on the bank card, the hint shows during the countdown.
+// The rules for each one live in section 5 (search for the gimmick id to find them).
+const GIMMICK_INFO = {
+  none:        null,
+  lowGravity:  { name: 'LOW GRAVITY', hint: 'Your ship drifts and slides here. Steer early!' },
+  laserGates:  { name: 'LASER GATES', hint: 'Red lasers blink on and off. Fly through when they are off.' },
+  laserRings:  { name: 'LASER RINGS', hint: 'Spinning lasers circle the middle. Follow them around.' },
+  laserSweep:  { name: 'LASER SWEEP', hint: 'A laser wall slides up and down. Fly through the gap!' },
+  gravityWell: { name: 'BLACK HOLE',  hint: 'The black hole pulls you in. Do not touch the middle!' },
+};
+
+// COMBO MONEY. Grab coins quickly, one after another, and each one pays a little more.
+const COMBO_WINDOW_SECONDS = 1.5;            // wait longer than this between coins and the combo resets
+const COMBO_BONUS_PER_STEP_FRACTION = 0.1;   // +10% for every coin in the combo after the first
+const COMBO_BONUS_MAXIMUM_FRACTION = 1.0;    // the combo bonus stops growing at +100%
+
+// POWER-UPS. One shows up on the vault floor every few seconds. Add a new object to invent a new one,
+// then give it a job in activatePowerUp() in section 5.
+const FIRST_POWER_UP_APPEARS_AFTER_SECONDS = 6;
+const SECONDS_BETWEEN_POWER_UPS = 7;
+const POWER_UP_STAYS_ON_FLOOR_SECONDS = 9;
+const SPEED_BOOST_MULTIPLIER = 1.5;
+const EMP_BOT_STUN_SECONDS = 2.5;
+const POWER_UP_LIST = [
+  { id: 'freeze', symbol: '❄',   bannerText: 'BOTS FROZEN!',  color: '#7fd0ff', durationSeconds: 4 },   // every bot stops and cannot hurt you
+  { id: 'speed',  symbol: '⚡',   bannerText: 'TURBO!',        color: '#5eff8c', durationSeconds: 5 },   // fly 50% faster
+  { id: 'double', symbol: '2X',  bannerText: 'DOUBLE MONEY!', color: '#ffc94d', durationSeconds: 6 },   // every coin pays double
+  { id: 'emp',    symbol: 'EMP', bannerText: 'EMP BLAST!',    color: '#ff9d3d', durationSeconds: 5 },   // lasers and turrets switch off, bots get stunned
+];
+
+// STARS. Every bank has three to earn. They are saved, so old banks are worth replaying.
+const STAR_LIST = [
+  { id: 'escaped',    label: 'ESCAPE' },        // get out through the exit
+  { id: 'cleanSweep', label: 'CLEAN SWEEP' },   // escape with every coin and gem
+  { id: 'noHits',     label: 'NO HITS' },       // escape without losing a single shield
+];
+
+// Helper so gear with several levels does not need the same name typed three times.
+function makeRepeatedLevels(levelName, levelEmoji, priceList, perkText) {
+  return priceList.map((levelPrice) => ({ name: levelName, emoji: levelEmoji, price: levelPrice, perkText: perkText }));
+}
+
+// Everything that can be bought on the BUILD tab.
+// lot.x: -1 is the left edge of the parking lot, +1 is the right edge.
+// lot.depth: 0 is far away by the skyline, 1 is right up front.
+// The perks themselves (speed, shields, and so on) are calculated in the "perk math" functions below.
+const UPGRADE_LIST = [
+  { id: 'hideout', group: 'YOUR HIDEOUT', baseName: 'Cardboard Box', baseEmoji: '📦',
+    levels: [
+      { name: 'Tent',           emoji: '⛺', price: 250 },
+      { name: 'Hacker Van',     emoji: '🚐', price: 1500 },
+      { name: 'Neon House',     emoji: '🏠', price: 7000 },
+      { name: 'Cyber Fortress', emoji: '🏰', price: 30000 },
+      { name: 'UFO Tower',      emoji: '🛸', price: 120000 },
+    ],
+    lot: { x: 0, depth: 0.36, sizeMultiplier: 2.0 } },
+
+  { id: 'hoverboard', group: 'HACKER GEAR', levels: makeRepeatedLevels('Hover Board',      '🛹', [150, 2000, 25000], 'Fly 15% faster'),               lot: { x: 0.28,  depth: 0.86, sizeMultiplier: 1 } },
+  { id: 'shield',     group: 'HACKER GEAR', levels: makeRepeatedLevels('Shield Generator', '🛡️', [200, 3000, 40000], '+1 shield in every hack'),      lot: { x: 0.48,  depth: 0.18, sizeMultiplier: 1.0 } },
+  { id: 'scrambler',  group: 'HACKER GEAR', levels: makeRepeatedLevels('Signal Scrambler', '📡', [300, 4000, 50000], 'Security trace is 25% slower'), lot: { x: -0.44, depth: 0.16, sizeMultiplier: 1.1 } },
+  { id: 'magnet',     group: 'HACKER GEAR', levels: makeRepeatedLevels('Coin Magnet',      '🧲', [400, 5000, 60000], 'Pulls coins from farther away'), lot: { x: -0.28, depth: 0.84, sizeMultiplier: 1 } },
+  { id: 'dog',        group: 'HACKER GEAR', levels: makeRepeatedLevels('Robo-Dog Byte',    '🐕', [600, 8000, 90000], 'Sniffs out 20% more loot'),      lot: { x: 0,     depth: 0.97, sizeMultiplier: 1 } },
+
+  { id: 'palm',   group: 'COOL STUFF', levels: [{ name: 'Holo Palm Tree',    emoji: '🌴', price: 100,    perkText: 'Every LA hideout needs one' }],     lot: { x: -0.9,  depth: 0.5,  sizeMultiplier: 1.6 } },
+  { id: 'pizza',  group: 'COOL STUFF', levels: [{ name: 'Pizza Machine',     emoji: '🍕', price: 800,    perkText: 'Hacking makes you hungry' }],       lot: { x: 0.5,   depth: 0.66, sizeMultiplier: 1 } },
+  { id: 'arcade', group: 'COOL STUFF', levels: [{ name: 'Arcade Machine',    emoji: '🕹️', price: 4000,   perkText: 'For practice. Obviously.' }],       lot: { x: -0.55, depth: 0.62, sizeMultiplier: 1.1 } },
+  { id: 'car',    group: 'COOL STUFF', levels: [{ name: 'Hover Car',         emoji: '🚗', price: 20000,  perkText: 'It is a parking lot, after all' }], lot: { x: 0.88,  depth: 0.5,  sizeMultiplier: 1.4 } },
+  { id: 'robot',  group: 'COOL STUFF', levels: [{ name: 'Giant Robot Guard', emoji: '🤖', price: 100000, perkText: 'Nobody messes with your lot' }],    lot: { x: -0.86, depth: 0.08, sizeMultiplier: 1.6 } },
+
+  { id: 'rocket', group: 'THE BIG ONE', levels: [{ name: 'Getaway Rocket', emoji: '🚀', price: 1000000, perkText: 'Costs 1000 thousand dollars. Buy it to finish the hideout!' }], lot: { x: 0.86, depth: 0.06, sizeMultiplier: 1.9 } },
+];
+
+/* -------------------------------------------------------------------------------------
+   Small helpers
+   ------------------------------------------------------------------------------------- */
+
+function debugLog(...messageParts) {
+  if (DEBUG_LOGGING_ENABLED) console.log('[SpaceHacker]', ...messageParts);
+}
+function clampNumber(value, minimum, maximum) { return Math.max(minimum, Math.min(maximum, value)); }
+function randomBetween(minimum, maximum) { return minimum + Math.random() * (maximum - minimum); }
+function distanceBetween(firstX, firstY, secondX, secondY) { return Math.hypot(firstX - secondX, firstY - secondY); }
+function formatMoney(amount) { return '$' + Math.round(amount).toLocaleString('en-US'); }
+
+// A seeded random number generator. The skyline uses it so the buildings look the same
+// on every frame and every visit instead of reshuffling.
+function createSeededRandom(seedNumber) {
+  let seedState = seedNumber >>> 0;
+  return function nextSeededRandom() {
+    seedState = (seedState + 0x6D2B79F5) >>> 0;
+    let mixed = seedState;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createElementWithText(tagName, className, textContent) {
+  const newElement = document.createElement(tagName);
+  if (className) newElement.className = className;
+  if (textContent !== undefined) newElement.textContent = textContent; // textContent, never innerHTML, so a typed hacker name cannot inject markup
+  return newElement;
+}
+
+/* -------------------------------------------------------------------------------------
+   2. SAVE DATA
+   ------------------------------------------------------------------------------------- */
+
+function createFreshSaveData() {
+  return {
+    money: STARTING_MONEY,
+    upgradeLevels: {},        // for example { hideout: 2, shield: 1 }
+    totalMoneyStolen: 0,
+    hacksCompleted: 0,
+    bestSingleHackPayout: 0,
+    hackerName: '',
+    soundMuted: false,
+    hasWonGame: false,
+    hasSeenControlsHint: false,
+    bankStars: {},              // for example { pluto: { escaped: true, cleanSweep: true } }
+  };
+}
+
+let saveData = createFreshSaveData();
+
+function loadSaveData() {
+  // localStorage can be missing or blocked (private browsing, embedded frames), so the game
+  // must still run when this throws. Progress just will not be remembered in that case.
+  try {
+    const savedText = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    if (!savedText) { debugLog('No save found. Starting a new game.'); return; }
+    const parsedSave = JSON.parse(savedText);
+    saveData = Object.assign(createFreshSaveData(), parsedSave);
+    saveData.upgradeLevels = Object.assign({}, parsedSave.upgradeLevels);
+    saveData.bankStars = Object.assign({}, parsedSave.bankStars);   // missing in saves from before stars existed, which is fine
+    debugLog('Save loaded.', JSON.stringify(saveData));
+  } catch (loadError) {
+    debugLog('Could not load the save. Playing without one.', loadError);
+  }
+}
+
+function writeSaveData() {
+  try {
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(saveData));
+  } catch (saveError) {
+    debugLog('Could not write the save. Progress will reset when the page closes.', saveError);
+  }
+}
+
+/* ----- Perk math: every upgrade effect lives here so balancing is one place to look ----- */
+
+function getUpgradeById(upgradeId) { return UPGRADE_LIST.find((upgrade) => upgrade.id === upgradeId); }
+function getUpgradeLevel(upgradeId) { return saveData.upgradeLevels[upgradeId] || 0; }
+function getNextLevelOfUpgrade(upgrade) { return upgrade.levels[getUpgradeLevel(upgrade.id)] || null; }
+function getCurrentEmojiOfUpgrade(upgrade) {
+  const ownedLevel = getUpgradeLevel(upgrade.id);
+  if (ownedLevel > 0) return upgrade.levels[ownedLevel - 1].emoji;
+  return upgrade.baseEmoji || null;
+}
+function getHideoutLevelName(hideoutLevel) {
+  const hideoutUpgrade = getUpgradeById('hideout');
+  return hideoutLevel === 0 ? hideoutUpgrade.baseName : hideoutUpgrade.levels[hideoutLevel - 1].name;
+}
+
+function getPlayerSpeedUnitsPerSecond() { return BASE_PLAYER_SPEED_UNITS_PER_SECOND * (1 + 0.15 * getUpgradeLevel('hoverboard')); }
+function getStartingShieldCount() { return BASE_SHIELD_COUNT + getUpgradeLevel('shield'); }
+function getTraceSecondsForBank(bank) { return bank.traceSeconds * (1 + 0.25 * getUpgradeLevel('scrambler')); }
+function getCoinMagnetRadiusUnits() { return getUpgradeLevel('magnet') === 0 ? 0 : 1.0 + 0.6 * getUpgradeLevel('magnet'); }
+function getRoboDogBonusFraction() { return 0.2 * getUpgradeLevel('dog'); }
+
+function getStarCountForBank(bankId) {
+  const starsForBank = saveData.bankStars[bankId] || {};
+  return STAR_LIST.filter((star) => starsForBank[star.id]).length;
+}
+function getTotalStarCount() { return BANK_LIST.reduce((runningTotal, bank) => runningTotal + getStarCountForBank(bank.id), 0); }
+
+// A short "watch out for" list for the bank card, built from the bank's own settings.
+function getBankHazardSummary(bank) {
+  const hazardNames = [];
+  const gimmickInfo = GIMMICK_INFO[bank.gimmick || 'none'];
+  if (gimmickInfo) hazardNames.push(gimmickInfo.name);
+  if (bank.chaserBotCount > 0) hazardNames.push('HUNTERS');
+  if (bank.turretCount > 0) hazardNames.push('TURRETS');
+  if (bank.splitterBotCount > 0) hazardNames.push('SPLITTER');
+  if (bank.hasBoss) hazardNames.push('THE WARDEN');
+  return hazardNames.join(' · ');
+}
+
+function getMaximumLootForBank(bank) {
+  const normalCoinCount = bank.coinCount - GEMS_PER_BANK;
+  const lootOnTheFloor = normalCoinCount * bank.coinValue + GEMS_PER_BANK * bank.coinValue * GEM_VALUE_MULTIPLIER;
+  return Math.floor(lootOnTheFloor * (1 + CLEAN_SWEEP_BONUS_FRACTION) * (1 + getRoboDogBonusFraction()));
+}
+
+/* -------------------------------------------------------------------------------------
+   3. SOUND EFFECTS (made with code, so there are no audio files to host)
+   ------------------------------------------------------------------------------------- */
+
+let audioContext = null;
+
+// Browsers only allow sound after the player taps or clicks, so this is called from input handlers.
+function ensureAudioContextStarted() {
+  try {
+    if (!audioContext) {
+      const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextConstructor) return;
+      audioContext = new AudioContextConstructor();
+      debugLog('Audio started.');
+    }
+    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+  } catch (audioError) {
+    debugLog('Audio is not available here. Playing silently.', audioError);
+  }
+}
+
+function playTone({ startFrequencyHz, endFrequencyHz, durationSeconds = 0.12, waveformType = 'square', volume = 0.07, delaySeconds = 0 }) {
+  if (saveData.soundMuted || !audioContext) return;
+  try {
+    const startTime = audioContext.currentTime + delaySeconds;
+    const oscillatorNode = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    oscillatorNode.type = waveformType;
+    oscillatorNode.frequency.setValueAtTime(startFrequencyHz, startTime);
+    if (endFrequencyHz) oscillatorNode.frequency.exponentialRampToValueAtTime(endFrequencyHz, startTime + durationSeconds);
+    gainNode.gain.setValueAtTime(volume, startTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSeconds);
+    oscillatorNode.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    oscillatorNode.start(startTime);
+    oscillatorNode.stop(startTime + durationSeconds + 0.03);
+  } catch (toneError) { /* a missed beep should never break the game */ }
+}
+
+const soundEffects = {
+  // The coin pitch climbs with each quick pickup so a streak sounds like a rising scale.
+  coin(streakCount) { playTone({ startFrequencyHz: 660 * Math.pow(1.06, Math.min(streakCount, 14)), endFrequencyHz: 990 * Math.pow(1.06, Math.min(streakCount, 14)), durationSeconds: 0.09 }); },
+  gem() { [880, 1175, 1568].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.12, waveformType: 'triangle', volume: 0.1, delaySeconds: noteIndex * 0.06 })); },
+  hit() { playTone({ startFrequencyHz: 220, endFrequencyHz: 55, durationSeconds: 0.35, waveformType: 'sawtooth', volume: 0.12 }); },
+  exitOpen() { [523, 659, 784].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.14, waveformType: 'triangle', volume: 0.1, delaySeconds: noteIndex * 0.09 })); },
+  escaped() { [523, 659, 784, 1047, 1319].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.16, waveformType: 'square', volume: 0.08, delaySeconds: noteIndex * 0.1 })); },
+  busted() { [392, 330, 262, 196].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.2, waveformType: 'sawtooth', volume: 0.08, delaySeconds: noteIndex * 0.14 })); },
+  buy() { playTone({ startFrequencyHz: 988, durationSeconds: 0.08, waveformType: 'triangle', volume: 0.1 }); playTone({ startFrequencyHz: 1319, durationSeconds: 0.25, waveformType: 'triangle', volume: 0.1, delaySeconds: 0.08 }); },
+  click() { playTone({ startFrequencyHz: 440, durationSeconds: 0.05, volume: 0.04 }); },
+  freeze() { playTone({ startFrequencyHz: 1400, endFrequencyHz: 200, durationSeconds: 0.5, waveformType: 'sine', volume: 0.12 }); },
+  countdownBeep() { playTone({ startFrequencyHz: 520, durationSeconds: 0.1, volume: 0.05 }); },
+  powerUp() { [660, 880, 1320].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.1, waveformType: 'square', volume: 0.07, delaySeconds: noteIndex * 0.05 })); },
+  turretShot() { playTone({ startFrequencyHz: 900, endFrequencyHz: 300, durationSeconds: 0.12, waveformType: 'square', volume: 0.05 }); },
+  split() { playTone({ startFrequencyHz: 300, endFrequencyHz: 900, durationSeconds: 0.18, waveformType: 'sawtooth', volume: 0.08 }); },
+  bossAim() { playTone({ startFrequencyHz: 110, endFrequencyHz: 440, durationSeconds: 0.9, waveformType: 'sawtooth', volume: 0.07 }); },
+  bossDash() { playTone({ startFrequencyHz: 700, endFrequencyHz: 90, durationSeconds: 0.4, waveformType: 'sawtooth', volume: 0.1 }); },
+  bossSlam() { playTone({ startFrequencyHz: 140, endFrequencyHz: 40, durationSeconds: 0.45, waveformType: 'square', volume: 0.14 }); },
+  star() { [1047, 1319, 1568, 2093].forEach((noteHz, noteIndex) => playTone({ startFrequencyHz: noteHz, durationSeconds: 0.14, waveformType: 'triangle', volume: 0.09, delaySeconds: 0.6 + noteIndex * 0.08 })); },
+};
+
+/* -------------------------------------------------------------------------------------
+   Canvas setup (shared by the hideout scene and the hack mini-game)
+   ------------------------------------------------------------------------------------- */
+
+const gameCanvas = document.getElementById('gameCanvas');
+const drawingContext = gameCanvas.getContext('2d');
+const EMOJI_FONT_STACK = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+
+let canvasWidthCssPixels = 0;
+let canvasHeightCssPixels = 0;
+let animationClockSeconds = 0;        // keeps counting forever; drives twinkles, bobbing, pulses
+let currentScreenName = 'title';      // 'title' | 'hideout' | 'hack' | 'result'
+let hideoutSceneRectangle = { x: 0, y: 0, width: 100, height: 100 };
+
+function resizeCanvasToWindow() {
+  // Phones have 2x or 3x pixel density. Drawing at up to 2x keeps things crisp without
+  // making older phones render 9 times the pixels.
+  const pixelDensity = Math.min(window.devicePixelRatio || 1, 2);
+  canvasWidthCssPixels = gameCanvas.clientWidth;
+  canvasHeightCssPixels = gameCanvas.clientHeight;
+  gameCanvas.width = Math.round(canvasWidthCssPixels * pixelDensity);
+  gameCanvas.height = Math.round(canvasHeightCssPixels * pixelDensity);
+  drawingContext.setTransform(pixelDensity, 0, 0, pixelDensity, 0, 0);
+  recomputeHideoutSceneRectangle();
+}
+
+// The parking lot scene should fill whatever part of the screen the menu panel is NOT covering.
+function recomputeHideoutSceneRectangle() {
+  const panelElement = document.getElementById('hideoutPanel');
+  const panelBounds = panelElement.getBoundingClientRect();
+  if (currentScreenName !== 'hideout' || panelBounds.width === 0) {
+    hideoutSceneRectangle = { x: 0, y: 0, width: canvasWidthCssPixels, height: canvasHeightCssPixels };
+  } else if (panelBounds.width >= canvasWidthCssPixels - 1) {
+    hideoutSceneRectangle = { x: 0, y: 0, width: canvasWidthCssPixels, height: panelBounds.top };          // panel docked at the bottom
+  } else {
+    hideoutSceneRectangle = { x: 0, y: 0, width: panelBounds.left, height: canvasHeightCssPixels };        // panel docked on the right
+  }
+}
+
+function switchToScreen(newScreenName) {
+  debugLog('Screen change:', currentScreenName, '->', newScreenName);
+  currentScreenName = newScreenName;
+  document.body.dataset.screen = newScreenName;
+  recomputeHideoutSceneRectangle();
+}
+
+/* -------------------------------------------------------------------------------------
+   4. HIDEOUT SCREEN
+   ------------------------------------------------------------------------------------- */
+
+/* ----- 4a. The parking lot scene, drawn on the canvas ----- */
+
+const skylineRandom = createSeededRandom(1002026);
+const skylineBuildings = [];
+for (let buildingIndex = 0, cursorX = -0.02; cursorX < 1.02; buildingIndex++) {
+  const buildingWidth = 0.035 + skylineRandom() * 0.06;
+  skylineBuildings.push({
+    x: cursorX, width: buildingWidth, height: 0.12 + skylineRandom() * 0.5,
+    hasAntenna: skylineRandom() < 0.35, isRuined: skylineRandom() < 0.25,
+    windowSeed: Math.floor(skylineRandom() * 100000),
+  });
+  cursorX += buildingWidth + skylineRandom() * 0.012;
+}
+const skyStars = Array.from({ length: 70 }, () => ({ x: skylineRandom(), y: skylineRandom(), size: 0.6 + skylineRandom() * 1.6, twinkleOffset: skylineRandom() * 6.28 }));
+const flyingCars = Array.from({ length: 5 }, (unused, carIndex) => ({ lane: 0.12 + carIndex * 0.085, speed: (0.03 + skylineRandom() * 0.05) * (carIndex % 2 ? -1 : 1), offset: skylineRandom(), color: ['#2ff3e0', '#ff3d9a', '#ffc94d'][carIndex % 3] }));
+let hideoutSparkles = [];   // little celebration particles when something is bought (screen pixels)
+
+function getLotItemScreenPosition(upgrade, sceneRectangle) {
+  const horizonY = sceneRectangle.y + sceneRectangle.height * 0.5;
+  const groundHeight = sceneRectangle.y + sceneRectangle.height - horizonY;
+  const depth = upgrade.lot.depth;
+  // Things farther away sit closer to the middle and are drawn smaller. That is the whole 3D trick.
+  const perspectiveScale = 0.55 + 0.55 * depth;
+  const baseEmojiSize = clampNumber(Math.min(sceneRectangle.width * 0.1, groundHeight * 0.26), 20, 64);
+  return {
+    x: sceneRectangle.x + sceneRectangle.width / 2 + upgrade.lot.x * sceneRectangle.width * 0.5 * (0.7 + 0.28 * depth),
+    y: horizonY + groundHeight * (0.2 + 0.72 * depth),
+    emojiSize: baseEmojiSize * perspectiveScale * upgrade.lot.sizeMultiplier,
+  };
+}
+
+function drawPlayerShip(context, centerX, centerY, shipSize, angleRadians, flameLength) {
+  context.save();
+  context.translate(centerX, centerY);
+  context.rotate(angleRadians);
+  if (flameLength > 0) {
+    context.fillStyle = '#ffc94d';
+    context.beginPath();
+    context.moveTo(-shipSize * 0.4, -shipSize * 0.28);
+    context.lineTo(-shipSize * (0.6 + flameLength), 0);
+    context.lineTo(-shipSize * 0.4, shipSize * 0.28);
+    context.fill();
+  }
+  context.shadowColor = '#2ff3e0';
+  context.shadowBlur = shipSize * 0.8;
+  context.fillStyle = '#2ff3e0';
+  context.strokeStyle = '#eaffff';
+  context.lineWidth = Math.max(1.5, shipSize * 0.1);
+  context.lineJoin = 'round';
+  context.beginPath();
+  context.moveTo(shipSize, 0);
+  context.lineTo(-shipSize * 0.75, -shipSize * 0.7);
+  context.lineTo(-shipSize * 0.35, 0);
+  context.lineTo(-shipSize * 0.75, shipSize * 0.7);
+  context.closePath();
+  context.fill();
+  context.shadowBlur = 0;
+  context.stroke();
+  context.fillStyle = '#0d0620';
+  context.beginPath();
+  context.arc(shipSize * 0.15, 0, shipSize * 0.22, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
+}
+
+function drawHideoutScene(deltaSeconds) {
+  const context = drawingContext;
+  const scene = hideoutSceneRectangle;
+  const horizonY = scene.y + scene.height * 0.5;
+  const groundHeight = scene.y + scene.height - horizonY;
+  const sceneCenterX = scene.x + scene.width / 2;
+
+  context.save();
+  context.beginPath();
+  context.rect(scene.x, scene.y, scene.width, scene.height);
+  context.clip();
+
+  // Sky: deep space at the top fading to a hot pink sunset that never quite ends.
+  const skyGradient = context.createLinearGradient(0, scene.y, 0, horizonY);
+  skyGradient.addColorStop(0, '#070314');
+  skyGradient.addColorStop(0.55, '#2a0f55');
+  skyGradient.addColorStop(0.88, '#b3246f');
+  skyGradient.addColorStop(1, '#ff7a59');
+  context.fillStyle = skyGradient;
+  context.fillRect(scene.x, scene.y, scene.width, horizonY - scene.y);
+
+  for (const star of skyStars) {
+    const twinkleAmount = 0.45 + 0.55 * Math.sin(animationClockSeconds * 1.7 + star.twinkleOffset);
+    context.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.6 * twinkleAmount).toFixed(2) + ')';
+    context.fillRect(scene.x + star.x * scene.width, scene.y + star.y * (horizonY - scene.y) * 0.8, star.size, star.size);
+  }
+
+  // A ringed planet hangs over LA now. A lot changes in 1000 thousand years.
+  const planetRadius = Math.min(scene.width * 0.15, (horizonY - scene.y) * 0.3);
+  const planetX = scene.x + scene.width * 0.76;
+  const planetY = scene.y + (horizonY - scene.y) * 0.34;
+  const planetGradient = context.createRadialGradient(planetX - planetRadius * 0.4, planetY - planetRadius * 0.4, planetRadius * 0.1, planetX, planetY, planetRadius);
+  planetGradient.addColorStop(0, '#ffd9a0');
+  planetGradient.addColorStop(0.6, '#ff6fa8');
+  planetGradient.addColorStop(1, '#7b2a8f');
+  context.fillStyle = planetGradient;
+  context.beginPath();
+  context.arc(planetX, planetY, planetRadius, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = 'rgba(255, 233, 184, 0.75)';
+  context.lineWidth = Math.max(2, planetRadius * 0.09);
+  context.beginPath();
+  context.ellipse(planetX, planetY, planetRadius * 1.75, planetRadius * 0.38, -0.35, 0, Math.PI * 2);
+  context.stroke();
+
+  // Flying cars zip between the towers.
+  for (const car of flyingCars) {
+    const travelFraction = (((car.offset + animationClockSeconds * car.speed) % 1) + 1) % 1;
+    const carX = scene.x + travelFraction * scene.width;
+    const carY = scene.y + (horizonY - scene.y) * (0.3 + car.lane);
+    const trailLength = 22 * Math.sign(car.speed);
+    const trailGradient = context.createLinearGradient(carX, 0, carX - trailLength, 0);
+    trailGradient.addColorStop(0, car.color);
+    trailGradient.addColorStop(1, 'rgba(0,0,0,0)');
+    context.strokeStyle = trailGradient;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(carX, carY);
+    context.lineTo(carX - trailLength, carY);
+    context.stroke();
+  }
+
+  // Skyline silhouettes with lit windows. Some towers are ruins from the old city.
+  for (const building of skylineBuildings) {
+    const buildingX = scene.x + building.x * scene.width;
+    const buildingWidth = building.width * scene.width;
+    const buildingHeight = building.height * (horizonY - scene.y) * 0.85;
+    const buildingTop = horizonY - buildingHeight;
+    context.fillStyle = '#12072b';
+    context.beginPath();
+    if (building.isRuined) {
+      context.moveTo(buildingX, horizonY);
+      context.lineTo(buildingX, buildingTop + buildingHeight * 0.18);
+      context.lineTo(buildingX + buildingWidth * 0.35, buildingTop);
+      context.lineTo(buildingX + buildingWidth * 0.6, buildingTop + buildingHeight * 0.12);
+      context.lineTo(buildingX + buildingWidth, buildingTop + buildingHeight * 0.05);
+      context.lineTo(buildingX + buildingWidth, horizonY);
+    } else {
+      context.rect(buildingX, buildingTop, buildingWidth, buildingHeight);
+    }
+    context.fill();
+    if (building.hasAntenna && !building.isRuined) {
+      context.fillRect(buildingX + buildingWidth / 2 - 1, buildingTop - buildingHeight * 0.18, 2, buildingHeight * 0.18);
+      const blinkOn = Math.sin(animationClockSeconds * 3 + building.windowSeed) > 0;
+      context.fillStyle = blinkOn ? '#ff5a5a' : '#5a1a2a';
+      context.fillRect(buildingX + buildingWidth / 2 - 2, buildingTop - buildingHeight * 0.18 - 3, 4, 4);
+    }
+    const windowRandom = createSeededRandom(building.windowSeed);
+    const windowSize = Math.max(2, buildingWidth * 0.14);
+    for (let windowY = buildingTop + buildingHeight * 0.22; windowY < horizonY - windowSize * 2; windowY += windowSize * 2.4) {
+      for (let windowX = buildingX + windowSize; windowX < buildingX + buildingWidth - windowSize; windowX += windowSize * 2.2) {
+        const windowRoll = windowRandom();
+        if (windowRoll > 0.45) continue;
+        context.fillStyle = windowRoll < 0.15 ? '#2ff3e0' : windowRoll < 0.3 ? '#ff3d9a' : '#ffc94d';
+        context.globalAlpha = 0.75;
+        context.fillRect(windowX, windowY, windowSize, windowSize);
+      }
+    }
+    context.globalAlpha = 1;
+  }
+
+  // The parking lot.
+  const groundGradient = context.createLinearGradient(0, horizonY, 0, scene.y + scene.height);
+  groundGradient.addColorStop(0, '#3a1d52');
+  groundGradient.addColorStop(0.25, '#231a3a');
+  groundGradient.addColorStop(1, '#14101f');
+  context.fillStyle = groundGradient;
+  context.fillRect(scene.x, horizonY, scene.width, groundHeight);
+
+  // Painted parking lines fan out toward the viewer. Narrow at the back, wide at the front.
+  context.strokeStyle = 'rgba(255, 201, 77, 0.42)';
+  context.lineWidth = Math.max(2, scene.width * 0.006);
+  const backLineY = horizonY + groundHeight * 0.1;
+  for (let lineIndex = -6; lineIndex <= 6; lineIndex++) {
+    context.beginPath();
+    context.moveTo(sceneCenterX + lineIndex * scene.width * 0.085, backLineY);
+    context.lineTo(sceneCenterX + lineIndex * scene.width * 0.21, scene.y + scene.height);
+    context.stroke();
+  }
+  context.beginPath();
+  context.moveTo(scene.x, backLineY);
+  context.lineTo(scene.x + scene.width, backLineY);
+  context.stroke();
+
+  // Neon glow puddle under the hideout so the middle of the lot feels like home base.
+  const glowGradient = context.createRadialGradient(sceneCenterX, horizonY + groundHeight * 0.5, 4, sceneCenterX, horizonY + groundHeight * 0.5, scene.width * 0.42);
+  glowGradient.addColorStop(0, 'rgba(47, 243, 224, 0.22)');
+  glowGradient.addColorStop(1, 'rgba(47, 243, 224, 0)');
+  context.fillStyle = glowGradient;
+  context.fillRect(scene.x, horizonY, scene.width, groundHeight);
+
+  // The lot sign.
+  const signPoleX = scene.x + scene.width * 0.07;
+  const signTopY = horizonY - groundHeight * 0.32;
+  const signSize = clampNumber(scene.width * 0.075, 26, 50);
+  context.fillStyle = '#0d0620';
+  context.fillRect(signPoleX - 2, signTopY, 4, groundHeight * 0.52);
+  context.fillStyle = '#12072b';
+  context.strokeStyle = '#2ff3e0';
+  context.lineWidth = 2;
+  context.shadowColor = '#2ff3e0';
+  context.shadowBlur = 10 + 4 * Math.sin(animationClockSeconds * 5);
+  context.fillRect(signPoleX - signSize / 2, signTopY - signSize, signSize, signSize);
+  context.strokeRect(signPoleX - signSize / 2, signTopY - signSize, signSize, signSize);
+  context.shadowBlur = 0;
+  context.fillStyle = '#2ff3e0';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.font = '700 ' + (signSize * 0.5) + 'px "Bungee", "Arial Black", sans-serif';
+  context.fillText('P', signPoleX, signTopY - signSize * 0.6);
+  context.font = '700 ' + (signSize * 0.17) + 'px "Chakra Petch", sans-serif';
+  context.fillText('LOT 404', signPoleX, signTopY - signSize * 0.2);
+
+  // Everything bought so far, drawn back to front so near things overlap far things.
+  const upgradesBackToFront = UPGRADE_LIST.slice().sort((firstUpgrade, secondUpgrade) => firstUpgrade.lot.depth - secondUpgrade.lot.depth);
+  context.textAlign = 'center';
+  context.textBaseline = 'alphabetic';
+  for (const upgrade of upgradesBackToFront) {
+    const emojiToDraw = getCurrentEmojiOfUpgrade(upgrade);
+    if (!emojiToDraw) continue;
+    const itemPosition = getLotItemScreenPosition(upgrade, scene);
+    let itemX = itemPosition.x;
+    let facingDirection = 1;
+    if (upgrade.id === 'dog') {
+      // Byte the Robo-Dog patrols back and forth along the front of the lot.
+      const patrolPhase = animationClockSeconds * 0.35;
+      itemX = sceneCenterX + Math.sin(patrolPhase) * scene.width * 0.3;
+      facingDirection = Math.cos(patrolPhase) > 0 ? -1 : 1;   // the dog emoji faces left, so flip it when walking right
+    }
+    const bobOffset = upgrade.id === 'rocket' || upgrade.id === 'hideout' ? 0 : Math.sin(animationClockSeconds * 2 + upgrade.lot.x * 5) * itemPosition.emojiSize * 0.03;
+    context.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    context.beginPath();
+    context.ellipse(itemX, itemPosition.y, itemPosition.emojiSize * 0.5, itemPosition.emojiSize * 0.13, 0, 0, Math.PI * 2);
+    context.fill();
+    context.save();
+    context.translate(itemX, itemPosition.y + bobOffset);
+    context.scale(facingDirection, 1);
+    context.font = itemPosition.emojiSize + 'px ' + EMOJI_FONT_STACK;
+    context.fillStyle = '#ffffff';
+    context.fillText(emojiToDraw, 0, 0);
+    context.restore();
+    const ownedLevel = getUpgradeLevel(upgrade.id);
+    if (upgrade.id !== 'hideout' && upgrade.id !== 'dog' && upgrade.levels.length > 1 && ownedLevel > 1) {
+      context.font = '700 ' + Math.max(9, itemPosition.emojiSize * 0.26) + 'px "Chakra Petch", sans-serif';
+      context.fillStyle = '#2ff3e0';
+      context.fillText('LV ' + ownedLevel, itemX, itemPosition.y + itemPosition.emojiSize * 0.36);
+    }
+  }
+
+  // Your ship, parked next to the hideout with the engine idling.
+  const hideoutPosition = getLotItemScreenPosition(getUpgradeById('hideout'), scene);
+  const parkedShipSize = hideoutPosition.emojiSize * 0.2;
+  drawPlayerShip(context, hideoutPosition.x + hideoutPosition.emojiSize * 0.78, hideoutPosition.y - parkedShipSize * 1.4 + Math.sin(animationClockSeconds * 2.4) * 3, parkedShipSize, -Math.PI / 2, 0.3 + 0.2 * Math.sin(animationClockSeconds * 20));
+
+  // Purchase sparkles.
+  for (const sparkle of hideoutSparkles) {
+    sparkle.x += sparkle.velocityX * deltaSeconds;
+    sparkle.y += sparkle.velocityY * deltaSeconds;
+    sparkle.velocityY += 240 * deltaSeconds;
+    sparkle.lifeSeconds -= deltaSeconds;
+    context.globalAlpha = clampNumber(sparkle.lifeSeconds / 0.9, 0, 1);
+    context.fillStyle = sparkle.color;
+    context.fillRect(sparkle.x, sparkle.y, sparkle.size, sparkle.size);
+  }
+  context.globalAlpha = 1;
+  hideoutSparkles = hideoutSparkles.filter((sparkle) => sparkle.lifeSeconds > 0);
+
+  context.restore();
+}
+
+function burstSparklesAt(centerX, centerY, sparkleCount) {
+  const sparkleColors = ['#2ff3e0', '#ff3d9a', '#ffc94d', '#ffffff'];
+  for (let sparkleIndex = 0; sparkleIndex < sparkleCount; sparkleIndex++) {
+    const burstAngle = Math.random() * Math.PI * 2;
+    const burstSpeed = randomBetween(60, 260);
+    hideoutSparkles.push({
+      x: centerX, y: centerY, velocityX: Math.cos(burstAngle) * burstSpeed, velocityY: Math.sin(burstAngle) * burstSpeed - 120,
+      lifeSeconds: randomBetween(0.5, 1.1), size: randomBetween(2, 5), color: sparkleColors[sparkleIndex % sparkleColors.length],
+    });
+  }
+}
+
+/* ----- 4b. The menu panel: bank list and build shop ----- */
+
+let activePanelTabName = 'banks';   // 'banks' | 'build'
+
+function refreshHideoutScreen() {
+  document.getElementById('moneyText').textContent = formatMoney(saveData.money);
+  const hideoutOwnerText = saveData.hackerName ? saveData.hackerName + "'s " : '';
+  document.getElementById('hideoutNameText').textContent = (hideoutOwnerText + getHideoutLevelName(getUpgradeLevel('hideout'))).toUpperCase();
+  document.getElementById('soundButton').textContent = saveData.soundMuted ? '🔇' : '🔊';
+  document.getElementById('tabBanks').setAttribute('aria-selected', String(activePanelTabName === 'banks'));
+  document.getElementById('tabBuild').setAttribute('aria-selected', String(activePanelTabName === 'build'));
+
+  const panelListElement = document.getElementById('panelList');
+  const previousScrollTop = panelListElement.scrollTop;   // keep the list from jumping to the top after every purchase
+  panelListElement.replaceChildren();
+  if (activePanelTabName === 'banks') renderBankCards(panelListElement); else renderBuildCards(panelListElement);
+  panelListElement.scrollTop = previousScrollTop;
+}
+
+function renderBankCards(panelListElement) {
+  const hideoutLevel = getUpgradeLevel('hideout');
+  panelListElement.appendChild(createElementWithText('div', 'list-heading', 'STARS  ' + getTotalStarCount() + ' / ' + BANK_LIST.length * STAR_LIST.length));
+  BANK_LIST.forEach((bank, bankIndex) => {
+    const isUnlocked = hideoutLevel >= bank.requiredHideoutLevel;
+    const cardElement = createElementWithText('div', 'card' + (isUnlocked ? '' : ' is-locked'));
+    cardElement.appendChild(createElementWithText('div', 'card-emoji', isUnlocked ? bank.emoji : '🔒'));
+    const bodyElement = createElementWithText('div', 'card-body');
+    bodyElement.appendChild(createElementWithText('div', 'card-name', bank.name));
+    if (isUnlocked) {
+      const detailElement = createElementWithText('div', 'card-detail', 'Loot about ');   // combos and double money can push it higher
+      detailElement.appendChild(createElementWithText('strong', '', formatMoney(getMaximumLootForBank(bank))));
+      bodyElement.appendChild(detailElement);
+      bodyElement.appendChild(createElementWithText('div', 'danger-dots', '● '.repeat(bankIndex + 1).trim() + ' DANGER'));
+      const hazardSummary = getBankHazardSummary(bank);
+      if (hazardSummary) bodyElement.appendChild(createElementWithText('div', 'hazard-list', hazardSummary));
+      const savedStarsForBank = saveData.bankStars[bank.id] || {};
+      const starsElement = createElementWithText('div', 'bank-stars');
+      starsElement.setAttribute('aria-label', getStarCountForBank(bank.id) + ' of ' + STAR_LIST.length + ' stars');
+      STAR_LIST.forEach((star) => starsElement.appendChild(createElementWithText('span', savedStarsForBank[star.id] ? 'is-earned' : '', '★')));
+      bodyElement.appendChild(starsElement);
+    } else {
+      bodyElement.appendChild(createElementWithText('div', 'card-detail', 'Build the ' + getHideoutLevelName(bank.requiredHideoutLevel) + ' to unlock'));
+    }
+    cardElement.appendChild(bodyElement);
+    const hackButton = createElementWithText('button', 'card-action is-hack', isUnlocked ? 'HACK!' : 'LOCKED');
+    hackButton.type = 'button';
+    hackButton.disabled = !isUnlocked;
+    hackButton.addEventListener('click', () => startHackRun(bank));
+    cardElement.appendChild(hackButton);
+    panelListElement.appendChild(cardElement);
+  });
+}
+
+function renderBuildCards(panelListElement) {
+  let previousGroupName = '';
+  for (const upgrade of UPGRADE_LIST) {
+    if (upgrade.group !== previousGroupName) {
+      panelListElement.appendChild(createElementWithText('div', 'list-heading', upgrade.group));
+      previousGroupName = upgrade.group;
+    }
+    const ownedLevel = getUpgradeLevel(upgrade.id);
+    const nextLevel = getNextLevelOfUpgrade(upgrade);
+    const levelToShow = nextLevel || upgrade.levels[upgrade.levels.length - 1];
+    const cardElement = createElementWithText('div', 'card');
+    cardElement.appendChild(createElementWithText('div', 'card-emoji', levelToShow.emoji));
+    const bodyElement = createElementWithText('div', 'card-body');
+    bodyElement.appendChild(createElementWithText('div', 'card-name', levelToShow.name));
+
+    let perkDescription = levelToShow.perkText || '';
+    if (upgrade.id === 'hideout') {
+      // The hideout perk text is worked out from the bank list, so adding a bank updates the shop by itself.
+      const bankUnlockedByNextLevel = nextLevel ? BANK_LIST.find((bank) => bank.requiredHideoutLevel === ownedLevel + 1) : null;
+      perkDescription = !nextLevel ? 'The best hideout there is' : bankUnlockedByNextLevel ? 'Unlocks ' + bankUnlockedByNextLevel.name : 'A bigger, cooler hideout';
+    }
+    bodyElement.appendChild(createElementWithText('div', 'card-detail', perkDescription));
+    if (upgrade.levels.length > 1) {
+      const pipsElement = createElementWithText('div', 'level-pips');
+      upgrade.levels.forEach((unusedLevel, levelIndex) => pipsElement.appendChild(createElementWithText('span', 'level-pip' + (levelIndex < ownedLevel ? ' is-filled' : ''))));
+      bodyElement.appendChild(pipsElement);
+    }
+    cardElement.appendChild(bodyElement);
+
+    const buyButton = createElementWithText('button', 'card-action', nextLevel ? formatMoney(nextLevel.price) : (upgrade.levels.length > 1 ? 'MAX' : 'OWNED'));
+    buyButton.type = 'button';
+    buyButton.disabled = !nextLevel || saveData.money < nextLevel.price;
+    buyButton.addEventListener('click', () => buyNextLevelOfUpgrade(upgrade));
+    cardElement.appendChild(buyButton);
+    panelListElement.appendChild(cardElement);
+  }
+}
+
+function buyNextLevelOfUpgrade(upgrade) {
+  const nextLevel = getNextLevelOfUpgrade(upgrade);
+  if (!nextLevel || saveData.money < nextLevel.price) { debugLog('Purchase blocked:', upgrade.id, 'money', saveData.money); return; }
+  saveData.money -= nextLevel.price;
+  saveData.upgradeLevels[upgrade.id] = getUpgradeLevel(upgrade.id) + 1;
+  debugLog('Bought', nextLevel.name, 'for', nextLevel.price, '| new level', saveData.upgradeLevels[upgrade.id], '| money left', saveData.money);
+  soundEffects.buy();
+  const itemPosition = getLotItemScreenPosition(upgrade, hideoutSceneRectangle);
+  burstSparklesAt(itemPosition.x, itemPosition.y - itemPosition.emojiSize * 0.5, 36);
+  if (upgrade.id === 'rocket' && !saveData.hasWonGame) {
+    saveData.hasWonGame = true;
+    debugLog('The rocket is bought. Game goal complete!');
+    document.getElementById('winModal').classList.add('is-open');
+    soundEffects.escaped();
+    for (let burstIndex = 0; burstIndex < 6; burstIndex++) burstSparklesAt(randomBetween(0.15, 0.85) * hideoutSceneRectangle.width, randomBetween(0.1, 0.5) * hideoutSceneRectangle.height, 40);
+  }
+  writeSaveData();
+  refreshHideoutScreen();
+}
+
+/* -------------------------------------------------------------------------------------
+   5. HACK MINI-GAME
+   The vault is measured in "units" instead of pixels (the short side is always 12 units),
+   so the game plays the same on a phone, a tablet, and a big monitor.
+   ------------------------------------------------------------------------------------- */
+
+const HACK_HUD_HEIGHT_PIXELS = 74;
+const PLAYER_RADIUS_UNITS = 0.42;
+const COIN_RADIUS_UNITS = 0.3;
+const GEM_RADIUS_UNITS = 0.4;
+const BOT_RADIUS_UNITS = 0.5;
+const MINI_BOT_RADIUS_UNITS = 0.3;
+const SPLITTER_BOT_RADIUS_UNITS = 0.75;
+const BOSS_BOT_RADIUS_UNITS = 1.0;
+const EXIT_RADIUS_UNITS = 0.9;
+const INVULNERABLE_SECONDS_AFTER_HIT = 1.6;
+const JOYSTICK_MAX_RADIUS_PIXELS = 46;
+
+// Vault gimmick tuning.
+const NORMAL_STEERING_SHARPNESS = 14;
+const LOW_GRAVITY_STEERING_SHARPNESS = 2.4;    // lower = more drift
+const LASER_GATE_CYCLE_SECONDS = 3.6;          // on for the first half, off for the second half
+const LASER_WARNING_SECONDS = 0.6;             // a gate flickers this long before it switches on
+const LASER_RING_SPIN_RADIANS_PER_SECOND = 0.55;
+const LASER_SWEEP_SPEED_UNITS_PER_SECOND = 1.3;
+const LASER_SWEEP_GAP_WIDTH_UNITS = 3.4;
+const GRAVITY_WELL_CORE_RADIUS_UNITS = 0.8;
+const GRAVITY_WELL_PULL_RADIUS_UNITS = 5.5;
+
+// New enemy tuning.
+const TURRET_SECONDS_BETWEEN_SHOTS = 3.4;
+const TURRET_CHARGE_SECONDS = 0.9;             // the red aiming line is the warning
+const TURRET_AIM_LOCK_SECONDS = 0.3;           // the aim stops following the player this long before the shot
+const TURRET_BULLET_SPEED_UNITS_PER_SECOND = 4.2;
+const TURRET_BULLET_RADIUS_UNITS = 0.16;
+const BOSS_STALK_SPEED_UNITS_PER_SECOND = 1.5;
+const BOSS_STALK_SECONDS = 4.5;
+const BOSS_AIM_SECONDS = 1.1;
+const BOSS_DASH_SPEED_UNITS_PER_SECOND = 10;
+const BOSS_DIZZY_SECONDS = 2.2;
+const BOSS_MAXIMUM_GEM_DROPS = 3;
+const BONUS_GEM_STAYS_SECONDS = 10;
+
+let hackRun = null;   // all the state for the hack in progress, or null in the hideout
+const keysCurrentlyDown = new Set();
+const touchJoystick = { isActive: false, pointerId: null, originX: 0, originY: 0, currentX: 0, currentY: 0 };
+
+function getHackArenaRectangle() {
+  return { x: 8, y: HACK_HUD_HEIGHT_PIXELS, width: canvasWidthCssPixels - 16, height: canvasHeightCssPixels - HACK_HUD_HEIGHT_PIXELS - 8 };
+}
+
+function getPowerUpById(powerUpId) { return POWER_UP_LIST.find((powerUp) => powerUp.id === powerUpId); }
+
+function startHackRun(bank) {
+  ensureAudioContextStarted();
+  const arena = getHackArenaRectangle();
+  const arenaAspectRatio = arena.height / arena.width;
+  // The short side is 12 units. The long side stretches to fit the screen, within limits so
+  // a very tall phone does not get an endless hallway.
+  const worldWidthUnits = arenaAspectRatio >= 1 ? 12 : clampNumber(12 / arenaAspectRatio, 12, 21);
+  const worldHeightUnits = arenaAspectRatio >= 1 ? clampNumber(12 * arenaAspectRatio, 12, 21) : 12;
+  const worldCenterX = worldWidthUnits / 2;
+  const worldCenterY = worldHeightUnits / 2;
+  const playerStartX = worldWidthUnits / 2;
+  const playerStartY = worldHeightUnits - 1.6;
+  const gimmickId = bank.gimmick || 'none';
+  // Nothing should be placed inside the black hole, because nobody could ever pick it up.
+  const centerKeepOutRadiusUnits = gimmickId === 'gravityWell' ? 2.0 : 0;
+
+  // Scatter coins: not on top of the start point, and not stacked on each other.
+  const coins = [];
+  let placementAttempts = 0;
+  while (coins.length < bank.coinCount && placementAttempts < 4000) {
+    placementAttempts++;
+    const candidateX = randomBetween(1, worldWidthUnits - 1);
+    const candidateY = randomBetween(1, worldHeightUnits - 1);
+    if (distanceBetween(candidateX, candidateY, playerStartX, playerStartY) < 2.4) continue;
+    if (distanceBetween(candidateX, candidateY, worldCenterX, worldCenterY) < centerKeepOutRadiusUnits) continue;
+    if (coins.some((coin) => distanceBetween(candidateX, candidateY, coin.x, coin.y) < 1.5)) continue;
+    const isGem = coins.length < GEMS_PER_BANK;
+    coins.push({ x: candidateX, y: candidateY, isGem: isGem, value: isGem ? bank.coinValue * GEM_VALUE_MULTIPLIER : bank.coinValue, isCollected: false, wobbleOffset: Math.random() * 6.28 });
+  }
+
+  // Bots always start far from the player so the first second is never an unfair hit.
+  const bots = [];
+  function findBotSpawnPoint(wallMarginUnits) {
+    for (let spawnAttempt = 0; spawnAttempt < 200; spawnAttempt++) {
+      const spawnX = randomBetween(wallMarginUnits, worldWidthUnits - wallMarginUnits);
+      const spawnY = randomBetween(wallMarginUnits, worldHeightUnits - wallMarginUnits);
+      if (distanceBetween(spawnX, spawnY, worldCenterX, worldCenterY) < centerKeepOutRadiusUnits) continue;
+      if (distanceBetween(spawnX, spawnY, playerStartX, playerStartY) > Math.min(6, worldHeightUnits * 0.45)) return { x: spawnX, y: spawnY };
+    }
+    return { x: worldWidthUnits / 2, y: 1.5 };
+  }
+  function addBouncingBot(botKind, botRadiusUnits, travelSpeed) {
+    const spawnPoint = findBotSpawnPoint(1);
+    const travelAngle = randomBetween(0, Math.PI * 2);
+    const newBot = { kind: botKind, radius: botRadiusUnits, x: spawnPoint.x, y: spawnPoint.y, velocityX: Math.cos(travelAngle) * travelSpeed, velocityY: Math.sin(travelAngle) * travelSpeed, spinAngle: 0, stunnedSeconds: 0, isRemoved: false };
+    bots.push(newBot);
+    return newBot;
+  }
+  for (let bouncerIndex = 0; bouncerIndex < bank.bouncerBotCount; bouncerIndex++) {
+    addBouncingBot('bouncer', BOT_RADIUS_UNITS, bank.botSpeed * randomBetween(0.85, 1.15));
+  }
+  for (let chaserIndex = 0; chaserIndex < bank.chaserBotCount; chaserIndex++) {
+    const spawnPoint = findBotSpawnPoint(1);
+    bots.push({ kind: 'chaser', radius: BOT_RADIUS_UNITS, x: spawnPoint.x, y: spawnPoint.y, velocityX: 0, velocityY: 0, spinAngle: 0, stunnedSeconds: 0, isRemoved: false });
+  }
+  // Splitter bots are big and slow, and after a while they pop into two small fast ones.
+  for (let splitterIndex = 0; splitterIndex < (bank.splitterBotCount || 0); splitterIndex++) {
+    const splitterBot = addBouncingBot('splitter', SPLITTER_BOT_RADIUS_UNITS, bank.botSpeed * 0.7);
+    splitterBot.secondsUntilSplit = randomBetween(9, 14);
+  }
+  // The boss: THE WARDEN. It stalks the player, aims, then dashes in a straight line.
+  if (bank.hasBoss) {
+    bots.push({ kind: 'boss', radius: BOSS_BOT_RADIUS_UNITS, x: worldWidthUnits / 2, y: 1.8, velocityX: 0, velocityY: 0, spinAngle: 0, stunnedSeconds: 0, isRemoved: false,
+      mode: 'stalk', modeSecondsRemaining: BOSS_STALK_SECONDS, dashAngle: Math.PI / 2, gemsDropped: 0 });
+  }
+
+  // Turrets sit still and shoot. They never spawn close to the start or close to each other.
+  const turrets = [];
+  for (let turretIndex = 0; turretIndex < (bank.turretCount || 0); turretIndex++) {
+    let turretSpawnPoint = findBotSpawnPoint(1.6);
+    for (let spreadAttempt = 0; spreadAttempt < 30 && turrets.some((turret) => distanceBetween(turret.x, turret.y, turretSpawnPoint.x, turretSpawnPoint.y) < 4); spreadAttempt++) turretSpawnPoint = findBotSpawnPoint(1.6);
+    turrets.push({ x: turretSpawnPoint.x, y: turretSpawnPoint.y, aimAngle: Math.PI / 2, secondsUntilCharge: randomBetween(1.5, 3) + turretIndex * 1.2, chargeSecondsRemaining: 0 });
+  }
+
+  // Lasers for the vault gimmick. Every laser type is turned into plain line pieces by getLaserSegments().
+  const lasers = [];
+  if (gimmickId === 'laserGates') {
+    lasers.push({ kind: 'gate', startX: 1.2, startY: worldHeightUnits * 0.34, endX: worldWidthUnits * 0.46, endY: worldHeightUnits * 0.34, cycleOffsetSeconds: LASER_GATE_CYCLE_SECONDS * 0.5 });
+    lasers.push({ kind: 'gate', startX: worldWidthUnits * 0.54, startY: worldHeightUnits * 0.6, endX: worldWidthUnits - 1.2, endY: worldHeightUnits * 0.6, cycleOffsetSeconds: 0 });
+    lasers.push({ kind: 'gate', startX: worldWidthUnits * 0.5, startY: worldHeightUnits * 0.38, endX: worldWidthUnits * 0.5, endY: worldHeightUnits * 0.56, cycleOffsetSeconds: LASER_GATE_CYCLE_SECONDS * 0.25 });
+  } else if (gimmickId === 'laserRings') {
+    lasers.push({ kind: 'spinner', centerX: worldCenterX, centerY: worldCenterY, innerRadius: 1.1, outerRadius: Math.min(worldWidthUnits, worldHeightUnits) / 2 - 2.4, angle: 0, armCount: 2 });
+  } else if (gimmickId === 'laserSweep') {
+    lasers.push({ kind: 'sweeper', y: 1.2, direction: 1, minimumY: 1.2, maximumY: worldHeightUnits - 3.4, gapCenterX: randomBetween(2.4, worldWidthUnits - 2.4), warningSecondsRemaining: 0 });
+  }
+  const gravityWell = gimmickId === 'gravityWell' ? { x: worldCenterX, y: worldCenterY } : null;
+
+  // EMP is only useful where there are machines to switch off, so it only shows up in those banks.
+  const hasMachines = lasers.length > 0 || turrets.length > 0;
+  const availablePowerUpIds = POWER_UP_LIST.map((powerUp) => powerUp.id).filter((powerUpId) => powerUpId !== 'emp' || hasMachines);
+
+  const isFirstEverHack = !saveData.hasSeenControlsHint;
+  const gimmickInfo = GIMMICK_INFO[gimmickId] || null;
+  hackRun = {
+    bank: bank, worldWidthUnits: worldWidthUnits, worldHeightUnits: worldHeightUnits, gimmickId: gimmickId,
+    player: { x: playerStartX, y: playerStartY, velocityX: 0, velocityY: 0, facingAngle: -Math.PI / 2, invulnerableSeconds: 0 },
+    coins: coins, bots: bots, turrets: turrets, bullets: [], lasers: lasers, gravityWell: gravityWell, bonusGems: [],
+    laserClockSeconds: 0,
+    exit: { x: playerStartX, y: playerStartY, isOpen: false },
+    powerUpOnFloor: null, secondsUntilNextPowerUp: FIRST_POWER_UP_APPEARS_AFTER_SECONDS, lastPowerUpId: '', availablePowerUpIds: availablePowerUpIds,
+    powerUpSecondsRemaining: { freeze: 0, speed: 0, double: 0, emp: 0 },
+    shieldsRemaining: getStartingShieldCount(), shieldsAtStart: getStartingShieldCount(), hitsTaken: 0,
+    lootCollected: 0, baseLootCollected: 0, comboBonusLoot: 0, doubleMoneyBonusLoot: 0,
+    coinsCollectedCount: 0, coinStreakCount: 0, bestComboCount: 0, secondsSinceLastCoin: 99,
+    traceElapsedSeconds: 0, traceLimitSeconds: getTraceSecondsForBank(bank),
+    playerSpeed: getPlayerSpeedUnitsPerSecond(), magnetRadius: getCoinMagnetRadiusUnits(),
+    phase: 'countdown', countdownSecondsRemaining: isFirstEverHack ? 4.5 : gimmickInfo ? 3.4 : 2.2, lastCountdownNumberShown: 0,
+    secondsSinceEnded: 0, outcome: null,
+    particles: [], floatingTexts: [], screenShakeSeconds: 0, bannerText: '', bannerSecondsRemaining: 0,
+  };
+  debugLog('Hack started:', bank.name, '| gimmick', gimmickId, '| world', worldWidthUnits.toFixed(1) + 'x' + worldHeightUnits.toFixed(1), '| coins', coins.length, '| bots', bots.length, '| turrets', turrets.length, '| lasers', lasers.length, '| shields', hackRun.shieldsRemaining, '| trace seconds', hackRun.traceLimitSeconds.toFixed(1), '| speed', hackRun.playerSpeed.toFixed(2), '| magnet', hackRun.magnetRadius, '| power-ups', availablePowerUpIds.join(','));
+
+  const hintElement = document.getElementById('hackHint');
+  hintElement.replaceChildren();
+  if (isFirstEverHack) {
+    hintElement.appendChild(createElementWithText('strong', '', 'Drag anywhere to fly'));
+    hintElement.appendChild(document.createTextNode(' (or use the arrow keys). Grab the coins, dodge the security bots, and get back to the EXIT before the trace bar fills up!'));
+  } else {
+    hintElement.appendChild(createElementWithText('strong', '', bank.name));
+    if (gimmickInfo) {
+      hintElement.appendChild(document.createElement('br'));
+      hintElement.appendChild(document.createTextNode(gimmickInfo.name + ': ' + gimmickInfo.hint));
+    }
+    if (bank.hasBoss) {
+      hintElement.appendChild(document.createElement('br'));
+      hintElement.appendChild(document.createTextNode('THE WARDEN guards this vault. Dodge its dash and it drops gems!'));
+    }
+  }
+  hintElement.style.display = 'block';
+  touchJoystick.isActive = false;
+  keysCurrentlyDown.clear();
+  switchToScreen('hack');
+  refreshHackHud(true);
+}
+
+function getMoveInputVector() {
+  let inputX = 0;
+  let inputY = 0;
+  if (keysCurrentlyDown.has('ArrowLeft') || keysCurrentlyDown.has('KeyA')) inputX -= 1;
+  if (keysCurrentlyDown.has('ArrowRight') || keysCurrentlyDown.has('KeyD')) inputX += 1;
+  if (keysCurrentlyDown.has('ArrowUp') || keysCurrentlyDown.has('KeyW')) inputY -= 1;
+  if (keysCurrentlyDown.has('ArrowDown') || keysCurrentlyDown.has('KeyS')) inputY += 1;
+  if (touchJoystick.isActive) {
+    // The joystick appears wherever the finger first lands, like in most phone games,
+    // so the thumb never has to cover the ship.
+    inputX = (touchJoystick.currentX - touchJoystick.originX) / JOYSTICK_MAX_RADIUS_PIXELS;
+    inputY = (touchJoystick.currentY - touchJoystick.originY) / JOYSTICK_MAX_RADIUS_PIXELS;
+  }
+  const inputLength = Math.hypot(inputX, inputY);
+  if (inputLength < 0.12) return { x: 0, y: 0 };   // small dead zone so a resting thumb does not drift the ship
+  if (inputLength > 1) return { x: inputX / inputLength, y: inputY / inputLength };
+  return { x: inputX, y: inputY };
+}
+
+function spawnHackParticles(worldX, worldY, particleCount, particleColor) {
+  for (let particleIndex = 0; particleIndex < particleCount; particleIndex++) {
+    const burstAngle = Math.random() * Math.PI * 2;
+    const burstSpeed = randomBetween(1, 5);
+    hackRun.particles.push({ x: worldX, y: worldY, velocityX: Math.cos(burstAngle) * burstSpeed, velocityY: Math.sin(burstAngle) * burstSpeed, lifeSeconds: randomBetween(0.3, 0.7), color: particleColor });
+  }
+}
+
+function showHackBanner(bannerText, bannerSeconds) {
+  hackRun.bannerText = bannerText;
+  hackRun.bannerSecondsRemaining = bannerSeconds;
+}
+
+/* ----- Shared rules: getting hurt, picking up loot, power-ups, lasers ----- */
+
+// Every kind of danger (bots, lasers, bullets, the black hole) goes through this one function,
+// so shields, blinking, and the NO HITS star always follow the same rules.
+// Returns true when the hit actually counted.
+function damagePlayer(run, damageSourceName) {
+  const player = run.player;
+  if (run.phase !== 'playing' || player.invulnerableSeconds > 0) return false;
+  run.shieldsRemaining--;
+  run.hitsTaken++;
+  run.coinStreakCount = 0;   // getting hit breaks the combo
+  player.invulnerableSeconds = INVULNERABLE_SECONDS_AFTER_HIT;
+  run.screenShakeSeconds = 0.35;
+  spawnHackParticles(player.x, player.y, 22, '#ff5a5a');
+  soundEffects.hit();
+  debugLog('Hit by', damageSourceName, '| shields left:', run.shieldsRemaining, '| hits taken:', run.hitsTaken);
+  if (run.shieldsRemaining <= 0) endHackRun('zapped');
+  return true;
+}
+
+// Coins, gems, and the Warden's bonus gems all pay out here, so combo money and double money
+// work the same way for all of them.
+function collectLootPickup(run, worldX, worldY, baseValue, isBigPrize) {
+  run.coinStreakCount++;
+  run.secondsSinceLastCoin = 0;
+  run.bestComboCount = Math.max(run.bestComboCount, run.coinStreakCount);
+  const comboBonusFraction = Math.min(COMBO_BONUS_MAXIMUM_FRACTION, COMBO_BONUS_PER_STEP_FRACTION * (run.coinStreakCount - 1));
+  const comboBonus = Math.round(baseValue * comboBonusFraction);
+  const doubleMoneyBonus = run.powerUpSecondsRemaining.double > 0 ? baseValue + comboBonus : 0;
+  const totalValue = baseValue + comboBonus + doubleMoneyBonus;
+  run.baseLootCollected += baseValue;
+  run.comboBonusLoot += comboBonus;
+  run.doubleMoneyBonusLoot += doubleMoneyBonus;
+  run.lootCollected += totalValue;
+  const pickupColor = isBigPrize ? '#2ff3e0' : '#ffc94d';
+  spawnHackParticles(worldX, worldY, isBigPrize ? 18 : 9, pickupColor);
+  run.floatingTexts.push({ x: worldX, y: worldY - 0.4, text: '+' + formatMoney(totalValue), lifeSeconds: 0.9, color: doubleMoneyBonus > 0 ? '#ffffff' : pickupColor });
+  if (isBigPrize) soundEffects.gem(); else soundEffects.coin(run.coinStreakCount);
+  return totalValue;
+}
+
+function activatePowerUp(run, powerUpId) {
+  const powerUp = getPowerUpById(powerUpId);
+  if (!powerUp) { debugLog('Unknown power-up:', powerUpId); return; }
+  run.powerUpSecondsRemaining[powerUpId] = powerUp.durationSeconds;
+  showHackBanner(powerUp.bannerText, 1.2);
+  if (powerUpId === 'freeze') soundEffects.freeze(); else soundEffects.powerUp();
+  if (powerUpId === 'emp') {
+    // The blast wipes out every bullet in the air and knocks all the bots silly for a moment.
+    run.bullets = [];
+    for (const bot of run.bots) bot.stunnedSeconds = EMP_BOT_STUN_SECONDS;
+    run.screenShakeSeconds = 0.25;
+    spawnHackParticles(run.player.x, run.player.y, 40, powerUp.color);
+  }
+  debugLog('Power-up collected:', powerUpId, '| lasts', powerUp.durationSeconds, 'seconds');
+}
+
+// Turns any laser into simple line pieces: [{ startX, startY, endX, endY, state }].
+// state is 'on' (hurts), 'warning' (about to switch on), 'off', or 'offline' (EMP).
+function getLaserSegments(run, laser) {
+  const machinesAreOffline = run.powerUpSecondsRemaining.emp > 0;
+  const segments = [];
+  if (laser.kind === 'gate') {
+    const secondsIntoCycle = (run.laserClockSeconds + laser.cycleOffsetSeconds) % LASER_GATE_CYCLE_SECONDS;
+    let gateState = 'off';
+    if (secondsIntoCycle < LASER_GATE_CYCLE_SECONDS * 0.5) gateState = 'on';
+    else if (secondsIntoCycle > LASER_GATE_CYCLE_SECONDS - LASER_WARNING_SECONDS) gateState = 'warning';
+    segments.push({ startX: laser.startX, startY: laser.startY, endX: laser.endX, endY: laser.endY, state: gateState });
+  } else if (laser.kind === 'spinner') {
+    for (let armIndex = 0; armIndex < laser.armCount; armIndex++) {
+      const armAngle = laser.angle + (armIndex / laser.armCount) * Math.PI * 2;
+      segments.push({
+        startX: laser.centerX + Math.cos(armAngle) * laser.innerRadius, startY: laser.centerY + Math.sin(armAngle) * laser.innerRadius,
+        endX: laser.centerX + Math.cos(armAngle) * laser.outerRadius, endY: laser.centerY + Math.sin(armAngle) * laser.outerRadius, state: 'on',
+      });
+    }
+  } else if (laser.kind === 'sweeper') {
+    const sweeperState = laser.warningSecondsRemaining > 0 ? 'warning' : 'on';
+    const gapLeftX = laser.gapCenterX - LASER_SWEEP_GAP_WIDTH_UNITS / 2;
+    const gapRightX = laser.gapCenterX + LASER_SWEEP_GAP_WIDTH_UNITS / 2;
+    if (gapLeftX > 0.4) segments.push({ startX: 0.2, startY: laser.y, endX: gapLeftX, endY: laser.y, state: sweeperState });
+    if (gapRightX < run.worldWidthUnits - 0.4) segments.push({ startX: gapRightX, startY: laser.y, endX: run.worldWidthUnits - 0.2, endY: laser.y, state: sweeperState });
+  }
+  if (machinesAreOffline) for (const segment of segments) segment.state = 'offline';
+  return segments;
+}
+
+function distanceFromPointToSegment(pointX, pointY, segment) {
+  const segmentDeltaX = segment.endX - segment.startX;
+  const segmentDeltaY = segment.endY - segment.startY;
+  const segmentLengthSquared = segmentDeltaX * segmentDeltaX + segmentDeltaY * segmentDeltaY;
+  const fractionAlongSegment = segmentLengthSquared === 0 ? 0 : clampNumber(((pointX - segment.startX) * segmentDeltaX + (pointY - segment.startY) * segmentDeltaY) / segmentLengthSquared, 0, 1);
+  return distanceBetween(pointX, pointY, segment.startX + segmentDeltaX * fractionAlongSegment, segment.startY + segmentDeltaY * fractionAlongSegment);
+}
+
+// THE WARDEN's brain: stalk -> aim -> dash -> (hits a wall) dizzy -> stalk again.
+// The dash into the wall is handled in updateHackRun, where the wall bounce is detected.
+function updateBossBot(run, bossBot, deltaSeconds) {
+  const player = run.player;
+  bossBot.modeSecondsRemaining -= deltaSeconds;
+  if (bossBot.mode === 'stalk') {
+    const distanceToPlayer = Math.max(0.01, distanceBetween(bossBot.x, bossBot.y, player.x, player.y));
+    const turnSharpness = Math.min(1, deltaSeconds * 2);
+    bossBot.velocityX += (((player.x - bossBot.x) / distanceToPlayer) * BOSS_STALK_SPEED_UNITS_PER_SECOND - bossBot.velocityX) * turnSharpness;
+    bossBot.velocityY += (((player.y - bossBot.y) / distanceToPlayer) * BOSS_STALK_SPEED_UNITS_PER_SECOND - bossBot.velocityY) * turnSharpness;
+    if (bossBot.modeSecondsRemaining <= 0) {
+      bossBot.mode = 'aim';
+      bossBot.modeSecondsRemaining = BOSS_AIM_SECONDS;
+      bossBot.dashAngle = Math.atan2(player.y - bossBot.y, player.x - bossBot.x);
+      soundEffects.bossAim();
+      debugLog('Warden is aiming.');
+    }
+  } else if (bossBot.mode === 'aim') {
+    bossBot.velocityX = 0;
+    bossBot.velocityY = 0;
+    // The aim follows the player, then locks just before the dash. That last moment is the chance to dodge.
+    if (bossBot.modeSecondsRemaining > 0.35) bossBot.dashAngle = Math.atan2(player.y - bossBot.y, player.x - bossBot.x);
+    if (bossBot.modeSecondsRemaining <= 0) {
+      bossBot.mode = 'dash';
+      bossBot.modeSecondsRemaining = 3;   // safety net; a dash normally ends at a wall long before this
+      bossBot.velocityX = Math.cos(bossBot.dashAngle) * BOSS_DASH_SPEED_UNITS_PER_SECOND;
+      bossBot.velocityY = Math.sin(bossBot.dashAngle) * BOSS_DASH_SPEED_UNITS_PER_SECOND;
+      soundEffects.bossDash();
+      debugLog('Warden dashes at angle', bossBot.dashAngle.toFixed(2));
+    }
+  } else if (bossBot.mode === 'dash') {
+    if (bossBot.modeSecondsRemaining <= 0) { bossBot.mode = 'stalk'; bossBot.modeSecondsRemaining = BOSS_STALK_SECONDS; }
+  } else if (bossBot.mode === 'dizzy') {
+    bossBot.velocityX = 0;
+    bossBot.velocityY = 0;
+    if (bossBot.modeSecondsRemaining <= 0) { bossBot.mode = 'stalk'; bossBot.modeSecondsRemaining = BOSS_STALK_SECONDS; }
+  }
+}
+
+function updateHackRun(deltaSeconds) {
+  const run = hackRun;
+  const player = run.player;
+
+  // Particles and floating "+$10" texts keep animating in every phase, including after the run ends.
+  for (const particle of run.particles) { particle.x += particle.velocityX * deltaSeconds; particle.y += particle.velocityY * deltaSeconds; particle.lifeSeconds -= deltaSeconds; }
+  run.particles = run.particles.filter((particle) => particle.lifeSeconds > 0);
+  for (const floatingText of run.floatingTexts) { floatingText.y -= 1.4 * deltaSeconds; floatingText.lifeSeconds -= deltaSeconds; }
+  run.floatingTexts = run.floatingTexts.filter((floatingText) => floatingText.lifeSeconds > 0);
+  run.screenShakeSeconds = Math.max(0, run.screenShakeSeconds - deltaSeconds);
+  run.bannerSecondsRemaining = Math.max(0, run.bannerSecondsRemaining - deltaSeconds);
+
+  if (run.phase === 'countdown') {
+    run.countdownSecondsRemaining -= deltaSeconds;
+    const countdownNumber = Math.ceil(run.countdownSecondsRemaining);
+    if (countdownNumber !== run.lastCountdownNumberShown && countdownNumber <= 3 && countdownNumber > 0) { run.lastCountdownNumberShown = countdownNumber; soundEffects.countdownBeep(); }
+    if (run.countdownSecondsRemaining <= 0) {
+      run.phase = 'playing';
+      document.getElementById('hackHint').style.display = 'none';
+      if (!saveData.hasSeenControlsHint) { saveData.hasSeenControlsHint = true; writeSaveData(); }
+      showHackBanner('HACK!', 0.8);
+      debugLog('Countdown done. Hack is live.');
+    }
+    return;
+  }
+  if (run.phase === 'ended') {
+    run.secondsSinceEnded += deltaSeconds;
+    return;
+  }
+
+  // ----- Power-up timers -----
+  for (const powerUp of POWER_UP_LIST) run.powerUpSecondsRemaining[powerUp.id] = Math.max(0, run.powerUpSecondsRemaining[powerUp.id] - deltaSeconds);
+  const botsAreFrozen = run.powerUpSecondsRemaining.freeze > 0;
+  const machinesAreOffline = run.powerUpSecondsRemaining.emp > 0;
+
+  // ----- Player movement -----
+  const moveInput = getMoveInputVector();
+  // Easing toward the target speed (instead of snapping) makes the ship feel like it has a little weight.
+  // On the Moon the easing is much slower, so the ship drifts.
+  const isLowGravity = run.gimmickId === 'lowGravity';
+  const steeringSharpness = Math.min(1, deltaSeconds * (isLowGravity ? LOW_GRAVITY_STEERING_SHARPNESS : NORMAL_STEERING_SHARPNESS));
+  const playerSpeedNow = run.playerSpeed * (run.powerUpSecondsRemaining.speed > 0 ? SPEED_BOOST_MULTIPLIER : 1);
+  player.velocityX += (moveInput.x * playerSpeedNow - player.velocityX) * steeringSharpness;
+  player.velocityY += (moveInput.y * playerSpeedNow - player.velocityY) * steeringSharpness;
+  player.x += player.velocityX * deltaSeconds;
+  player.y += player.velocityY * deltaSeconds;
+
+  // ----- Black hole: pulls the ship toward the middle, and spits it out (with a hit) if it touches the core -----
+  if (run.gravityWell) {
+    const distanceToWell = Math.max(0.01, distanceBetween(player.x, player.y, run.gravityWell.x, run.gravityWell.y));
+    if (distanceToWell < GRAVITY_WELL_PULL_RADIUS_UNITS) {
+      // Stronger close to the middle, but always weaker than the ship's own speed, so flying away always works.
+      const pullUnitsThisFrame = clampNumber(5 / distanceToWell, 0.5, 2.6) * deltaSeconds;
+      player.x += ((run.gravityWell.x - player.x) / distanceToWell) * pullUnitsThisFrame;
+      player.y += ((run.gravityWell.y - player.y) / distanceToWell) * pullUnitsThisFrame;
+    }
+    if (distanceToWell < GRAVITY_WELL_CORE_RADIUS_UNITS + PLAYER_RADIUS_UNITS * 0.5) {
+      const spitOutAngle = distanceToWell > 0.05 ? Math.atan2(player.y - run.gravityWell.y, player.x - run.gravityWell.x) : randomBetween(0, Math.PI * 2);
+      player.x = run.gravityWell.x + Math.cos(spitOutAngle) * 2.6;
+      player.y = run.gravityWell.y + Math.sin(spitOutAngle) * 2.6;
+      player.velocityX = Math.cos(spitOutAngle) * 8;
+      player.velocityY = Math.sin(spitOutAngle) * 8;
+      spawnHackParticles(run.gravityWell.x, run.gravityWell.y, 26, '#b66bff');
+      debugLog('Player touched the black hole core and was spat out.');
+      damagePlayer(run, 'the black hole');
+      if (run.phase === 'ended') return;
+    }
+  }
+
+  // Keep the ship inside the vault. In low gravity it bounces softly off the walls instead of sticking to them.
+  const playerMaximumX = run.worldWidthUnits - PLAYER_RADIUS_UNITS;
+  const playerMaximumY = run.worldHeightUnits - PLAYER_RADIUS_UNITS;
+  if (player.x < PLAYER_RADIUS_UNITS) { player.x = PLAYER_RADIUS_UNITS; if (isLowGravity) player.velocityX = Math.abs(player.velocityX) * 0.5; }
+  if (player.x > playerMaximumX) { player.x = playerMaximumX; if (isLowGravity) player.velocityX = -Math.abs(player.velocityX) * 0.5; }
+  if (player.y < PLAYER_RADIUS_UNITS) { player.y = PLAYER_RADIUS_UNITS; if (isLowGravity) player.velocityY = Math.abs(player.velocityY) * 0.5; }
+  if (player.y > playerMaximumY) { player.y = playerMaximumY; if (isLowGravity) player.velocityY = -Math.abs(player.velocityY) * 0.5; }
+  if (Math.hypot(player.velocityX, player.velocityY) > 0.4) player.facingAngle = Math.atan2(player.velocityY, player.velocityX);
+  player.invulnerableSeconds = Math.max(0, player.invulnerableSeconds - deltaSeconds);
+
+  // ----- Security trace: the timer for the whole hack -----
+  run.traceElapsedSeconds += deltaSeconds;
+  if (run.traceElapsedSeconds >= run.traceLimitSeconds) { endHackRun('traced'); return; }
+
+  // ----- Power-ups on the floor: one at a time, a different kind each time -----
+  if (!run.powerUpOnFloor) {
+    run.secondsUntilNextPowerUp -= deltaSeconds;
+    if (run.secondsUntilNextPowerUp <= 0) {
+      const powerUpChoices = run.availablePowerUpIds.filter((powerUpId) => powerUpId !== run.lastPowerUpId);
+      const chosenPowerUpId = powerUpChoices[Math.floor(Math.random() * powerUpChoices.length)] || run.availablePowerUpIds[0];
+      let spawnX = run.worldWidthUnits / 2;
+      let spawnY = 2;
+      for (let spawnAttempt = 0; spawnAttempt < 40; spawnAttempt++) {
+        spawnX = randomBetween(1.5, run.worldWidthUnits - 1.5);
+        spawnY = randomBetween(1.5, run.worldHeightUnits - 1.5);
+        const isFarFromPlayer = distanceBetween(spawnX, spawnY, player.x, player.y) > 3;
+        const isClearOfBlackHole = !run.gravityWell || distanceBetween(spawnX, spawnY, run.gravityWell.x, run.gravityWell.y) > 2.4;
+        if (isFarFromPlayer && isClearOfBlackHole) break;
+      }
+      run.powerUpOnFloor = { id: chosenPowerUpId, x: spawnX, y: spawnY, secondsRemaining: POWER_UP_STAYS_ON_FLOOR_SECONDS };
+      run.lastPowerUpId = chosenPowerUpId;
+      debugLog('Power-up spawned:', chosenPowerUpId, 'at', spawnX.toFixed(1), spawnY.toFixed(1));
+    }
+  } else {
+    run.powerUpOnFloor.secondsRemaining -= deltaSeconds;
+    if (distanceBetween(player.x, player.y, run.powerUpOnFloor.x, run.powerUpOnFloor.y) < PLAYER_RADIUS_UNITS + 0.5) {
+      const collectedPowerUp = run.powerUpOnFloor;
+      spawnHackParticles(collectedPowerUp.x, collectedPowerUp.y, 24, getPowerUpById(collectedPowerUp.id).color);
+      run.powerUpOnFloor = null;
+      run.secondsUntilNextPowerUp = SECONDS_BETWEEN_POWER_UPS;
+      activatePowerUp(run, collectedPowerUp.id);
+    } else if (run.powerUpOnFloor.secondsRemaining <= 0) {
+      debugLog('Power-up faded away uncollected:', run.powerUpOnFloor.id);
+      run.powerUpOnFloor = null;
+      run.secondsUntilNextPowerUp = SECONDS_BETWEEN_POWER_UPS;
+    }
+  }
+
+  // ----- Coins and gems -----
+  run.secondsSinceLastCoin += deltaSeconds;
+  if (run.secondsSinceLastCoin > COMBO_WINDOW_SECONDS) run.coinStreakCount = 0;
+  for (const coin of run.coins) {
+    if (coin.isCollected) continue;
+    const distanceToPlayer = distanceBetween(coin.x, coin.y, player.x, player.y);
+    if (run.magnetRadius > 0 && distanceToPlayer < run.magnetRadius && distanceToPlayer > 0.01) {
+      coin.x += ((player.x - coin.x) / distanceToPlayer) * 8 * deltaSeconds;
+      coin.y += ((player.y - coin.y) / distanceToPlayer) * 8 * deltaSeconds;
+    }
+    const pickupDistance = PLAYER_RADIUS_UNITS + (coin.isGem ? GEM_RADIUS_UNITS : COIN_RADIUS_UNITS) + 0.08;   // a little generous on purpose
+    if (distanceToPlayer < pickupDistance) {
+      coin.isCollected = true;
+      run.coinsCollectedCount++;
+      collectLootPickup(run, coin.x, coin.y, coin.value, coin.isGem);
+      const coinsNeededToOpenExit = Math.ceil(run.coins.length * EXIT_OPENS_AT_COLLECTED_FRACTION);
+      if (!run.exit.isOpen && run.coinsCollectedCount >= coinsNeededToOpenExit) {
+        run.exit.isOpen = true;
+        showHackBanner('EXIT OPEN!', 1.6);
+        soundEffects.exitOpen();
+        debugLog('Exit opened after', run.coinsCollectedCount, 'pickups.');
+      }
+      if (run.coinsCollectedCount === run.coins.length) showHackBanner('CLEAN SWEEP! GET TO THE EXIT!', 1.8);
+    }
+  }
+
+  // ----- Bonus gems dropped by the Warden. They are extra loot and do not count for the clean sweep. -----
+  for (const bonusGem of run.bonusGems) {
+    bonusGem.secondsRemaining -= deltaSeconds;
+    if (distanceBetween(bonusGem.x, bonusGem.y, player.x, player.y) < PLAYER_RADIUS_UNITS + GEM_RADIUS_UNITS + 0.15) {
+      bonusGem.secondsRemaining = 0;
+      const bonusGemPayout = collectLootPickup(run, bonusGem.x, bonusGem.y, bonusGem.value, true);
+      debugLog('Warden bonus gem collected for', bonusGemPayout);
+    }
+  }
+  run.bonusGems = run.bonusGems.filter((bonusGem) => bonusGem.secondsRemaining > 0);
+
+  // ----- Exit -----
+  if (run.exit.isOpen && distanceBetween(player.x, player.y, run.exit.x, run.exit.y) < EXIT_RADIUS_UNITS * 0.75) { endHackRun('escaped'); return; }
+
+  // ----- Lasers (vault gimmicks). An EMP switches them all off for a few seconds. -----
+  if (!machinesAreOffline) {
+    run.laserClockSeconds += deltaSeconds;
+    for (const laser of run.lasers) {
+      if (laser.kind === 'spinner') laser.angle += LASER_RING_SPIN_RADIANS_PER_SECOND * deltaSeconds;
+      if (laser.kind === 'sweeper') {
+        laser.warningSecondsRemaining = Math.max(0, laser.warningSecondsRemaining - deltaSeconds);
+        laser.y += laser.direction * LASER_SWEEP_SPEED_UNITS_PER_SECOND * deltaSeconds;
+        if (laser.y >= laser.maximumY || laser.y <= laser.minimumY) {
+          laser.y = clampNumber(laser.y, laser.minimumY, laser.maximumY);
+          laser.direction *= -1;
+          // The gap jumps to a new spot at each end. The laser goes harmless for a moment so the jump is never an unfair hit.
+          laser.gapCenterX = randomBetween(2.4, run.worldWidthUnits - 2.4);
+          laser.warningSecondsRemaining = 0.9;
+          debugLog('Laser sweep turned around. New gap at x =', laser.gapCenterX.toFixed(1));
+        }
+      }
+    }
+  }
+  for (const laser of run.lasers) {
+    for (const segment of getLaserSegments(run, laser)) {
+      if (segment.state !== 'on') continue;
+      if (distanceFromPointToSegment(player.x, player.y, segment) < PLAYER_RADIUS_UNITS * 0.75) {
+        damagePlayer(run, 'a ' + laser.kind + ' laser');
+        if (run.phase === 'ended') return;
+      }
+    }
+  }
+
+  // ----- Turrets and their bullets -----
+  if (!botsAreFrozen && !machinesAreOffline) {
+    for (const turret of run.turrets) {
+      const angleToPlayer = Math.atan2(player.y - turret.y, player.x - turret.x);
+      if (turret.chargeSecondsRemaining > 0) {
+        turret.chargeSecondsRemaining -= deltaSeconds;
+        if (turret.chargeSecondsRemaining > TURRET_AIM_LOCK_SECONDS) turret.aimAngle = angleToPlayer;
+        if (turret.chargeSecondsRemaining <= 0) {
+          run.bullets.push({ x: turret.x + Math.cos(turret.aimAngle) * 0.6, y: turret.y + Math.sin(turret.aimAngle) * 0.6, velocityX: Math.cos(turret.aimAngle) * TURRET_BULLET_SPEED_UNITS_PER_SECOND, velocityY: Math.sin(turret.aimAngle) * TURRET_BULLET_SPEED_UNITS_PER_SECOND });
+          turret.secondsUntilCharge = TURRET_SECONDS_BETWEEN_SHOTS;
+          soundEffects.turretShot();
+        }
+      } else {
+        turret.aimAngle = angleToPlayer;
+        turret.secondsUntilCharge -= deltaSeconds;
+        if (turret.secondsUntilCharge <= 0) turret.chargeSecondsRemaining = TURRET_CHARGE_SECONDS;
+      }
+    }
+  }
+  for (const bullet of run.bullets) {
+    bullet.x += bullet.velocityX * deltaSeconds;
+    bullet.y += bullet.velocityY * deltaSeconds;
+    bullet.isGone = bullet.x < 0 || bullet.y < 0 || bullet.x > run.worldWidthUnits || bullet.y > run.worldHeightUnits;
+    if (!bullet.isGone && distanceBetween(bullet.x, bullet.y, player.x, player.y) < PLAYER_RADIUS_UNITS * 0.8 + TURRET_BULLET_RADIUS_UNITS) {
+      // A bullet that touches a blinking (just hit) ship fizzles out without hurting.
+      bullet.isGone = true;
+      damagePlayer(run, 'a turret bullet');
+      if (run.phase === 'ended') return;
+    }
+  }
+  run.bullets = run.bullets.filter((bullet) => !bullet.isGone);
+
+  // ----- Security bots -----
+  const newBotsToAdd = [];
+  for (const bot of run.bots) {
+    if (bot.isRemoved) continue;
+    bot.stunnedSeconds = Math.max(0, bot.stunnedSeconds - deltaSeconds);
+    const botCanMove = !botsAreFrozen && bot.stunnedSeconds <= 0;
+    if (botCanMove) {
+      if (bot.kind === 'chaser') {
+        // Hunters steer toward the player but are capped well under the player's base speed,
+        // so a kid can always outrun them by simply flying away.
+        const distanceToPlayer = Math.max(0.01, distanceBetween(bot.x, bot.y, player.x, player.y));
+        const chaserSpeed = Math.min(run.bank.botSpeed * 0.8, BASE_PLAYER_SPEED_UNITS_PER_SECOND * 0.62);
+        const turnSharpness = Math.min(1, deltaSeconds * 1.6);
+        bot.velocityX += (((player.x - bot.x) / distanceToPlayer) * chaserSpeed - bot.velocityX) * turnSharpness;
+        bot.velocityY += (((player.y - bot.y) / distanceToPlayer) * chaserSpeed - bot.velocityY) * turnSharpness;
+      } else if (bot.kind === 'boss') {
+        updateBossBot(run, bot, deltaSeconds);
+      } else if (bot.kind === 'splitter') {
+        bot.secondsUntilSplit -= deltaSeconds;
+        // It waits until the player is a safe distance away, so the pop never lands a surprise hit.
+        if (bot.secondsUntilSplit <= 0 && distanceBetween(bot.x, bot.y, player.x, player.y) > 2.5) {
+          bot.isRemoved = true;
+          const travelAngle = Math.atan2(bot.velocityY, bot.velocityX);
+          const miniBotSpeed = run.bank.botSpeed * 1.15;
+          for (const sideSign of [-1, 1]) {
+            const miniBotAngle = travelAngle + sideSign * Math.PI / 2;
+            newBotsToAdd.push({ kind: 'mini', radius: MINI_BOT_RADIUS_UNITS, x: bot.x + Math.cos(miniBotAngle) * 0.4, y: bot.y + Math.sin(miniBotAngle) * 0.4, velocityX: Math.cos(miniBotAngle) * miniBotSpeed, velocityY: Math.sin(miniBotAngle) * miniBotSpeed, spinAngle: 0, stunnedSeconds: 0, isRemoved: false });
+          }
+          spawnHackParticles(bot.x, bot.y, 20, '#ff9d3d');
+          soundEffects.split();
+          debugLog('Splitter bot popped into two mini bots.');
+          continue;
+        }
+      }
+      bot.x += bot.velocityX * deltaSeconds;
+      bot.y += bot.velocityY * deltaSeconds;
+      let didHitWall = false;
+      if (bot.x < bot.radius) { bot.x = bot.radius; bot.velocityX = Math.abs(bot.velocityX); didHitWall = true; }
+      if (bot.x > run.worldWidthUnits - bot.radius) { bot.x = run.worldWidthUnits - bot.radius; bot.velocityX = -Math.abs(bot.velocityX); didHitWall = true; }
+      if (bot.y < bot.radius) { bot.y = bot.radius; bot.velocityY = Math.abs(bot.velocityY); didHitWall = true; }
+      if (bot.y > run.worldHeightUnits - bot.radius) { bot.y = run.worldHeightUnits - bot.radius; bot.velocityY = -Math.abs(bot.velocityY); didHitWall = true; }
+      bot.spinAngle += deltaSeconds * (bot.kind === 'mini' ? 5 : 2.5);
+
+      // The Warden slams into the wall at the end of a dash, gets dizzy, and drops a bonus gem.
+      if (bot.kind === 'boss' && bot.mode === 'dash' && didHitWall) {
+        bot.mode = 'dizzy';
+        bot.modeSecondsRemaining = BOSS_DIZZY_SECONDS;
+        bot.velocityX = 0;
+        bot.velocityY = 0;
+        run.screenShakeSeconds = 0.3;
+        spawnHackParticles(bot.x, bot.y, 26, '#ffffff');
+        soundEffects.bossSlam();
+        if (bot.gemsDropped < BOSS_MAXIMUM_GEM_DROPS) {
+          bot.gemsDropped++;
+          // The gem lands a couple of units back toward the middle, so it is never stuck inside the wall.
+          const distanceToCenter = Math.max(0.01, distanceBetween(bot.x, bot.y, run.worldWidthUnits / 2, run.worldHeightUnits / 2));
+          const gemDropDistance = Math.min(2.2, distanceToCenter * 0.5);
+          run.bonusGems.push({
+            x: bot.x + ((run.worldWidthUnits / 2 - bot.x) / distanceToCenter) * gemDropDistance + randomBetween(-0.8, 0.8),
+            y: bot.y + ((run.worldHeightUnits / 2 - bot.y) / distanceToCenter) * gemDropDistance + randomBetween(-0.8, 0.8),
+            value: run.bank.coinValue * 3, secondsRemaining: BONUS_GEM_STAYS_SECONDS, wobbleOffset: Math.random() * 6.28,
+          });
+          showHackBanner('THE WARDEN DROPPED A GEM!', 1.4);
+        }
+        debugLog('Warden slammed into a wall. Gems dropped so far:', bot.gemsDropped);
+      }
+    }
+    // Frozen bots, stunned bots, and a dizzy Warden are all safe to touch.
+    const botIsHarmless = botsAreFrozen || bot.stunnedSeconds > 0 || (bot.kind === 'boss' && bot.mode === 'dizzy');
+    const hitDistance = PLAYER_RADIUS_UNITS + bot.radius * 0.8;   // slightly forgiving hit box
+    if (!botIsHarmless && distanceBetween(bot.x, bot.y, player.x, player.y) < hitDistance) {
+      const hitCounted = damagePlayer(run, 'a ' + bot.kind + ' bot');
+      if (hitCounted && (bot.kind === 'bouncer' || bot.kind === 'mini' || bot.kind === 'splitter')) { bot.velocityX *= -1; bot.velocityY *= -1; }
+      if (run.phase === 'ended') return;
+    }
+  }
+  run.bots = run.bots.filter((bot) => !bot.isRemoved).concat(newBotsToAdd);
+}
+
+function endHackRun(outcomeName) {
+  const run = hackRun;
+  if (!run || run.phase === 'ended') return;
+  run.phase = 'ended';
+  run.outcome = outcomeName;
+  touchJoystick.isActive = false;
+  document.getElementById('hackHint').style.display = 'none';
+
+  const didEscape = outcomeName === 'escaped';
+  const isCleanSweep = didEscape && run.coinsCollectedCount === run.coins.length;
+  const cleanSweepBonus = isCleanSweep ? Math.floor(run.lootCollected * CLEAN_SWEEP_BONUS_FRACTION) : 0;
+  const lootDropped = didEscape ? 0 : Math.floor(run.lootCollected * (1 - BUSTED_LOOT_KEPT_FRACTION));
+  const lootBeforeDogBonus = run.lootCollected + cleanSweepBonus - lootDropped;
+  const roboDogBonus = Math.floor(lootBeforeDogBonus * getRoboDogBonusFraction());
+  const finalPayout = lootBeforeDogBonus + roboDogBonus;
+
+  saveData.money += finalPayout;
+  saveData.totalMoneyStolen += finalPayout;
+  saveData.hacksCompleted += 1;
+  saveData.bestSingleHackPayout = Math.max(saveData.bestSingleHackPayout, finalPayout);
+
+  // Stars: work out which ones this run earned, and remember which of those are brand new.
+  const starsEarnedThisRun = { escaped: didEscape, cleanSweep: isCleanSweep, noHits: didEscape && run.hitsTaken === 0 };
+  if (!saveData.bankStars[run.bank.id]) saveData.bankStars[run.bank.id] = {};
+  const savedStarsForBank = saveData.bankStars[run.bank.id];
+  const newStarIds = STAR_LIST.filter((star) => starsEarnedThisRun[star.id] && !savedStarsForBank[star.id]).map((star) => star.id);
+  for (const newStarId of newStarIds) savedStarsForBank[newStarId] = true;
+  debugLog('Stars this run:', JSON.stringify(starsEarnedThisRun), '| new stars:', newStarIds.join(',') || 'none', '| hits taken', run.hitsTaken, '| best combo', run.bestComboCount, '| total stars', getTotalStarCount());
+  writeSaveData();
+  debugLog('Hack ended:', outcomeName, '| grabbed', run.lootCollected, '| sweep bonus', cleanSweepBonus, '| dropped', lootDropped, '| dog bonus', roboDogBonus, '| payout', finalPayout, '| money now', saveData.money);
+
+  if (didEscape) soundEffects.escaped(); else soundEffects.busted();
+  if (newStarIds.length > 0) soundEffects.star();
+
+  const resultTitles = {
+    escaped: isCleanSweep ? 'CLEAN SWEEP!' : 'HACK COMPLETE!',
+    zapped: 'ZAPPED!', traced: 'TRACED!', bailed: 'BAILED OUT',
+  };
+  const resultMessages = {
+    escaped: isCleanSweep ? 'You grabbed every single coin and got away. Legendary.' : 'You got out with the loot. Grab every coin next time for a bonus!',
+    zapped: 'The security bots got you. You dropped half the loot on the way out.',
+    traced: 'Security traced your signal. You dropped half the loot on the way out.',
+    bailed: 'You pulled the plug early and dropped half the loot on the way out.',
+  };
+  document.getElementById('resultBox').classList.toggle('is-bad', !didEscape);
+  document.getElementById('resultTitle').textContent = resultTitles[outcomeName];
+  document.getElementById('resultMessage').textContent = resultMessages[outcomeName];
+  const resultLinesElement = document.getElementById('resultLines');
+  resultLinesElement.replaceChildren();
+  function addResultLine(labelText, amountText, extraClassName) {
+    const lineElement = createElementWithText('div', 'result-line' + (extraClassName ? ' ' + extraClassName : ''));
+    lineElement.appendChild(createElementWithText('span', '', labelText));
+    lineElement.appendChild(createElementWithText('span', '', amountText));
+    resultLinesElement.appendChild(lineElement);
+  }
+  addResultLine('Loot grabbed (' + run.coinsCollectedCount + ' of ' + run.coins.length + ')', formatMoney(run.baseLootCollected));
+  if (run.comboBonusLoot > 0) addResultLine('Combo bonus (best x' + run.bestComboCount + ')', '+' + formatMoney(run.comboBonusLoot));
+  if (run.doubleMoneyBonusLoot > 0) addResultLine('Double money', '+' + formatMoney(run.doubleMoneyBonusLoot));
+  if (cleanSweepBonus > 0) addResultLine('Clean sweep bonus', '+' + formatMoney(cleanSweepBonus));
+  if (lootDropped > 0) addResultLine('Dropped', '-' + formatMoney(lootDropped));
+  if (roboDogBonus > 0) addResultLine('Robo-Dog Byte found', '+' + formatMoney(roboDogBonus));
+  addResultLine('YOU GET', formatMoney(finalPayout), 'is-total');
+
+  // Star badges: lit if this bank has the star (from this run or an earlier one), with a NEW! tag for fresh ones.
+  const resultStarsElement = document.getElementById('resultStars');
+  resultStarsElement.replaceChildren();
+  for (const star of STAR_LIST) {
+    const badgeElement = createElementWithText('div', 'star-badge' + (savedStarsForBank[star.id] ? ' is-earned' : '') + (newStarIds.includes(star.id) ? ' is-new' : ''));
+    badgeElement.appendChild(createElementWithText('span', 'star-shape', '★'));
+    badgeElement.appendChild(createElementWithText('span', '', star.label));
+    resultStarsElement.appendChild(badgeElement);
+  }
+
+  // A short pause before the pop-up, so the player sees what happened in the vault first.
+  window.setTimeout(() => {
+    switchToScreen('result');
+    document.getElementById('resultModal').classList.add('is-open');
+    document.getElementById('resultContinueButton').focus();
+  }, 650);
+}
+
+function returnToHideoutFromResult() {
+  document.getElementById('resultModal').classList.remove('is-open');
+  hackRun = null;
+  activePanelTabName = 'build';   // straight to the shop, because spending the loot is the fun part
+  switchToScreen('hideout');
+  refreshHideoutScreen();
+}
+
+/* ----- Hack HUD (hearts, loot, trace bar). Only touches the page when a value changes. ----- */
+
+const lastHudValues = { shields: -1, loot: -1, coins: -1, tracePercent: -1 };
+
+function refreshHackHud(forceRefresh) {
+  const run = hackRun;
+  if (!run) return;
+  if (forceRefresh || lastHudValues.shields !== run.shieldsRemaining) {
+    lastHudValues.shields = run.shieldsRemaining;
+    const heartsElement = document.getElementById('shieldHearts');
+    heartsElement.replaceChildren();
+    for (let heartIndex = 0; heartIndex < run.shieldsAtStart; heartIndex++) heartsElement.appendChild(createElementWithText('span', heartIndex < run.shieldsRemaining ? '' : 'is-lost', '♥'));
+  }
+  if (forceRefresh || lastHudValues.loot !== run.lootCollected) {
+    lastHudValues.loot = run.lootCollected;
+    document.getElementById('hackLootText').textContent = formatMoney(run.lootCollected);
+  }
+  if (forceRefresh || lastHudValues.coins !== run.coinsCollectedCount) {
+    lastHudValues.coins = run.coinsCollectedCount;
+    document.getElementById('hackCoinCountText').textContent = run.coinsCollectedCount + ' / ' + run.coins.length + ' COINS';
+  }
+  const tracePercent = Math.round(clampNumber(run.traceElapsedSeconds / run.traceLimitSeconds, 0, 1) * 100);
+  if (forceRefresh || lastHudValues.tracePercent !== tracePercent) {
+    lastHudValues.tracePercent = tracePercent;
+    document.getElementById('traceFill').style.width = tracePercent + '%';
+  }
+}
+
+/* ----- Drawing the vault ----- */
+
+function drawHackRun() {
+  const context = drawingContext;
+  const run = hackRun;
+  const arena = getHackArenaRectangle();
+  const pixelsPerUnit = Math.min(arena.width / run.worldWidthUnits, arena.height / run.worldHeightUnits);
+  const worldPixelWidth = run.worldWidthUnits * pixelsPerUnit;
+  const worldPixelHeight = run.worldHeightUnits * pixelsPerUnit;
+  const shakeAmount = run.screenShakeSeconds > 0 ? run.screenShakeSeconds * 18 : 0;
+  const worldOriginX = arena.x + (arena.width - worldPixelWidth) / 2 + randomBetween(-shakeAmount, shakeAmount);
+  const worldOriginY = arena.y + (arena.height - worldPixelHeight) / 2 + randomBetween(-shakeAmount, shakeAmount);
+  const toScreenX = (worldX) => worldOriginX + worldX * pixelsPerUnit;
+  const toScreenY = (worldY) => worldOriginY + worldY * pixelsPerUnit;
+  const botsAreFrozen = run.powerUpSecondsRemaining.freeze > 0;
+  const traceFraction = clampNumber(run.traceElapsedSeconds / run.traceLimitSeconds, 0, 1);
+
+  context.fillStyle = '#070314';
+  context.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+
+  // Vault floor: a glowing grid, like the inside of a computer.
+  context.fillStyle = '#0d0828';
+  context.fillRect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
+  context.strokeStyle = 'rgba(47, 243, 224, 0.1)';
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let gridX = 0; gridX <= run.worldWidthUnits; gridX++) { context.moveTo(toScreenX(gridX), worldOriginY); context.lineTo(toScreenX(gridX), worldOriginY + worldPixelHeight); }
+  for (let gridY = 0; gridY <= run.worldHeightUnits; gridY++) { context.moveTo(worldOriginX, toScreenY(gridY)); context.lineTo(worldOriginX + worldPixelWidth, toScreenY(gridY)); }
+  context.stroke();
+  // The wall turns from cyan to red as the trace closes in, so danger is visible without reading the bar.
+  context.strokeStyle = traceFraction > 0.75 ? '#ff5a5a' : '#ff3d9a';
+  context.shadowColor = context.strokeStyle;
+  context.shadowBlur = 14;
+  context.lineWidth = 3;
+  context.strokeRect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
+  context.shadowBlur = 0;
+
+  // Black hole (the Black Hole Vault gimmick). Drawn first so everything else sits on top of it.
+  if (run.gravityWell) {
+    const wellScreenX = toScreenX(run.gravityWell.x);
+    const wellScreenY = toScreenY(run.gravityWell.y);
+    const corePixelRadius = GRAVITY_WELL_CORE_RADIUS_UNITS * pixelsPerUnit;
+    const pullPixelRadius = GRAVITY_WELL_PULL_RADIUS_UNITS * pixelsPerUnit;
+    const pullGlow = context.createRadialGradient(wellScreenX, wellScreenY, corePixelRadius, wellScreenX, wellScreenY, pullPixelRadius);
+    pullGlow.addColorStop(0, 'rgba(182, 107, 255, 0.32)');
+    pullGlow.addColorStop(1, 'rgba(182, 107, 255, 0)');
+    context.save();
+    context.beginPath();
+    context.rect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
+    context.clip();
+    context.fillStyle = pullGlow;
+    context.beginPath();
+    context.arc(wellScreenX, wellScreenY, pullPixelRadius, 0, Math.PI * 2);
+    context.fill();
+    // Rings that shrink toward the middle show which way the pull goes.
+    for (let ringIndex = 0; ringIndex < 4; ringIndex++) {
+      const ringPhase = 1 - ((animationClockSeconds * 0.35 + ringIndex / 4) % 1);
+      context.strokeStyle = 'rgba(182, 107, 255, ' + (0.45 * (1 - ringPhase)).toFixed(2) + ')';
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(wellScreenX, wellScreenY, corePixelRadius + (pullPixelRadius - corePixelRadius) * ringPhase, 0, Math.PI * 2);
+      context.stroke();
+    }
+    context.restore();
+    // The core: pure black with a hot spinning edge.
+    context.fillStyle = '#000000';
+    context.shadowColor = '#ff9d3d';
+    context.shadowBlur = 22;
+    context.beginPath();
+    context.arc(wellScreenX, wellScreenY, corePixelRadius, 0, Math.PI * 2);
+    context.fill();
+    context.shadowBlur = 0;
+    context.lineWidth = 3;
+    for (let arcIndex = 0; arcIndex < 3; arcIndex++) {
+      const arcStartAngle = animationClockSeconds * 2.2 + arcIndex * (Math.PI * 2 / 3);
+      context.strokeStyle = arcIndex === 0 ? '#ffc94d' : arcIndex === 1 ? '#ff9d3d' : '#ff3d9a';
+      context.beginPath();
+      context.arc(wellScreenX, wellScreenY, corePixelRadius * 1.12, arcStartAngle, arcStartAngle + 1.3);
+      context.stroke();
+    }
+  }
+
+  // Exit pad.
+  const exitScreenX = toScreenX(run.exit.x);
+  const exitScreenY = toScreenY(run.exit.y);
+  const exitPixelRadius = EXIT_RADIUS_UNITS * pixelsPerUnit;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  if (run.exit.isOpen) {
+    for (let ringIndex = 0; ringIndex < 3; ringIndex++) {
+      const ringPhase = (animationClockSeconds * 0.9 + ringIndex / 3) % 1;
+      context.strokeStyle = 'rgba(94, 255, 140, ' + (1 - ringPhase).toFixed(2) + ')';
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(exitScreenX, exitScreenY, exitPixelRadius * (0.3 + ringPhase), 0, Math.PI * 2);
+      context.stroke();
+    }
+    context.fillStyle = '#5eff8c';
+    context.font = '700 ' + (pixelsPerUnit * 0.42) + 'px "Bungee", "Arial Black", sans-serif';
+    context.fillText('EXIT', exitScreenX, exitScreenY);
+  } else {
+    context.strokeStyle = 'rgba(179, 166, 214, 0.5)';
+    context.setLineDash([6, 6]);
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(exitScreenX, exitScreenY, exitPixelRadius, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = 'rgba(179, 166, 214, 0.7)';
+    context.font = '700 ' + (pixelsPerUnit * 0.26) + 'px "Chakra Petch", sans-serif';
+    const coinsStillNeeded = Math.max(0, Math.ceil(run.coins.length * EXIT_OPENS_AT_COLLECTED_FRACTION) - run.coinsCollectedCount);
+    context.fillText('EXIT LOCKED', exitScreenX, exitScreenY - pixelsPerUnit * 0.18);
+    context.fillText(coinsStillNeeded + ' MORE', exitScreenX, exitScreenY + pixelsPerUnit * 0.2);
+  }
+
+  // Coins and gems.
+  for (const coin of run.coins) {
+    if (coin.isCollected) continue;
+    const coinScreenX = toScreenX(coin.x);
+    const coinScreenY = toScreenY(coin.y) + Math.sin(animationClockSeconds * 4 + coin.wobbleOffset) * pixelsPerUnit * 0.05;
+    if (coin.isGem) {
+      const gemPixelRadius = GEM_RADIUS_UNITS * pixelsPerUnit;
+      context.save();
+      context.translate(coinScreenX, coinScreenY);
+      context.rotate(Math.sin(animationClockSeconds * 2 + coin.wobbleOffset) * 0.3);
+      context.shadowColor = '#2ff3e0';
+      context.shadowBlur = 16;
+      context.fillStyle = '#2ff3e0';
+      context.beginPath();
+      context.moveTo(0, -gemPixelRadius);
+      context.lineTo(gemPixelRadius * 0.8, 0);
+      context.lineTo(0, gemPixelRadius);
+      context.lineTo(-gemPixelRadius * 0.8, 0);
+      context.closePath();
+      context.fill();
+      context.shadowBlur = 0;
+      context.fillStyle = '#eaffff';
+      context.beginPath();
+      context.moveTo(0, -gemPixelRadius);
+      context.lineTo(gemPixelRadius * 0.8, 0);
+      context.lineTo(0, -gemPixelRadius * 0.15);
+      context.closePath();
+      context.fill();
+      context.restore();
+    } else {
+      const coinPixelRadius = COIN_RADIUS_UNITS * pixelsPerUnit;
+      context.fillStyle = '#b37a00';
+      context.beginPath();
+      context.arc(coinScreenX, coinScreenY, coinPixelRadius, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = '#ffc94d';
+      context.beginPath();
+      context.arc(coinScreenX, coinScreenY, coinPixelRadius * 0.82, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = '#7a5200';
+      context.font = '700 ' + (coinPixelRadius * 1.15) + 'px "Chakra Petch", sans-serif';
+      context.fillText('$', coinScreenX, coinScreenY + coinPixelRadius * 0.06);
+    }
+  }
+
+  // Bonus gems dropped by the Warden. Pink, so they look different from the vault's own gems.
+  for (const bonusGem of run.bonusGems) {
+    const isAboutToVanish = bonusGem.secondsRemaining < 2.5 && Math.floor(animationClockSeconds * 8) % 2 === 0;
+    if (isAboutToVanish) continue;
+    const gemScreenX = toScreenX(bonusGem.x);
+    const gemScreenY = toScreenY(bonusGem.y) + Math.sin(animationClockSeconds * 4 + bonusGem.wobbleOffset) * pixelsPerUnit * 0.06;
+    const gemPixelRadius = GEM_RADIUS_UNITS * pixelsPerUnit * 1.15;
+    context.save();
+    context.translate(gemScreenX, gemScreenY);
+    context.shadowColor = '#ff3d9a';
+    context.shadowBlur = 18;
+    context.fillStyle = '#ff3d9a';
+    context.beginPath();
+    context.moveTo(0, -gemPixelRadius);
+    context.lineTo(gemPixelRadius * 0.8, 0);
+    context.lineTo(0, gemPixelRadius);
+    context.lineTo(-gemPixelRadius * 0.8, 0);
+    context.closePath();
+    context.fill();
+    context.shadowBlur = 0;
+    context.fillStyle = '#ffe3f1';
+    context.beginPath();
+    context.moveTo(0, -gemPixelRadius);
+    context.lineTo(gemPixelRadius * 0.8, 0);
+    context.lineTo(0, -gemPixelRadius * 0.15);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  // Power-up waiting on the floor. It blinks when it is about to fade away.
+  if (run.powerUpOnFloor) {
+    const floorPowerUp = getPowerUpById(run.powerUpOnFloor.id);
+    const isAboutToFade = run.powerUpOnFloor.secondsRemaining < 2.5 && Math.floor(animationClockSeconds * 8) % 2 === 0;
+    if (!isAboutToFade) {
+      const pickupScreenX = toScreenX(run.powerUpOnFloor.x);
+      const pickupScreenY = toScreenY(run.powerUpOnFloor.y);
+      const pickupPixelRadius = pixelsPerUnit * (0.45 + 0.05 * Math.sin(animationClockSeconds * 6));
+      context.shadowColor = floorPowerUp.color;
+      context.shadowBlur = 18;
+      context.fillStyle = '#170d33';
+      context.strokeStyle = floorPowerUp.color;
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(pickupScreenX, pickupScreenY, pickupPixelRadius, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.shadowBlur = 0;
+      context.fillStyle = floorPowerUp.color;
+      // One-letter symbols get drawn big. Short words like "EMP" get drawn smaller so they fit in the circle.
+      const symbolFontSize = pixelsPerUnit * (floorPowerUp.symbol.length > 2 ? 0.3 : floorPowerUp.symbol.length > 1 ? 0.4 : 0.5);
+      context.font = '700 ' + symbolFontSize + 'px "Chakra Petch", ' + EMOJI_FONT_STACK;
+      context.fillText(floorPowerUp.symbol, pickupScreenX, pickupScreenY + 1);
+    }
+  }
+
+  // Lasers. Bright red = dangerous. Thin flicker = about to switch on. Faint dots = safe.
+  for (const laser of run.lasers) {
+    for (const segment of getLaserSegments(run, laser)) {
+      const segmentStartScreenX = toScreenX(segment.startX);
+      const segmentStartScreenY = toScreenY(segment.startY);
+      const segmentEndScreenX = toScreenX(segment.endX);
+      const segmentEndScreenY = toScreenY(segment.endY);
+      context.beginPath();
+      context.moveTo(segmentStartScreenX, segmentStartScreenY);
+      context.lineTo(segmentEndScreenX, segmentEndScreenY);
+      if (segment.state === 'on') {
+        context.shadowColor = '#ff2e63';
+        context.shadowBlur = 16;
+        context.strokeStyle = '#ff2e63';
+        context.lineWidth = Math.max(4, pixelsPerUnit * 0.16) + Math.sin(animationClockSeconds * 30) * 1;
+        context.stroke();
+        context.shadowBlur = 0;
+        context.strokeStyle = '#ffd6e0';
+        context.lineWidth = 1.5;
+        context.stroke();
+      } else if (segment.state === 'warning') {
+        context.strokeStyle = Math.floor(animationClockSeconds * 14) % 2 === 0 ? 'rgba(255, 46, 99, 0.85)' : 'rgba(255, 46, 99, 0.25)';
+        context.lineWidth = 2;
+        context.stroke();
+      } else {
+        context.strokeStyle = segment.state === 'offline' ? 'rgba(179, 166, 214, 0.35)' : 'rgba(255, 46, 99, 0.28)';
+        context.setLineDash([3, 9]);
+        context.lineWidth = 2;
+        context.stroke();
+        context.setLineDash([]);
+      }
+      // Little emitter posts at both ends, so a switched-off laser is still easy to spot.
+      context.fillStyle = segment.state === 'offline' ? '#6d6590' : '#ffc94d';
+      for (const [postScreenX, postScreenY] of [[segmentStartScreenX, segmentStartScreenY], [segmentEndScreenX, segmentEndScreenY]]) {
+        context.beginPath();
+        context.arc(postScreenX, postScreenY, Math.max(3, pixelsPerUnit * 0.13), 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    if (laser.kind === 'spinner') {
+      context.fillStyle = '#24164d';
+      context.strokeStyle = '#ffc94d';
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(toScreenX(laser.centerX), toScreenY(laser.centerY), pixelsPerUnit * 0.55, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+    }
+  }
+
+  // Turrets: a base, a barrel that follows the player, and a red aiming line while charging up.
+  const machinesAreOffline = run.powerUpSecondsRemaining.emp > 0;
+  for (const turret of run.turrets) {
+    const turretScreenX = toScreenX(turret.x);
+    const turretScreenY = toScreenY(turret.y);
+    const turretPixelRadius = pixelsPerUnit * 0.5;
+    const turretIsSleeping = machinesAreOffline || botsAreFrozen;
+    if (turret.chargeSecondsRemaining > 0 && !turretIsSleeping) {
+      const chargeFraction = 1 - turret.chargeSecondsRemaining / TURRET_CHARGE_SECONDS;
+      context.save();
+      context.beginPath();
+      context.rect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
+      context.clip();
+      context.strokeStyle = 'rgba(255, 90, 90, ' + (0.25 + 0.6 * chargeFraction).toFixed(2) + ')';
+      context.lineWidth = 1 + 2 * chargeFraction;
+      context.setLineDash([8, 6]);
+      context.beginPath();
+      context.moveTo(turretScreenX, turretScreenY);
+      context.lineTo(turretScreenX + Math.cos(turret.aimAngle) * pixelsPerUnit * 30, turretScreenY + Math.sin(turret.aimAngle) * pixelsPerUnit * 30);
+      context.stroke();
+      context.setLineDash([]);
+      context.restore();
+    }
+    context.save();
+    context.translate(turretScreenX, turretScreenY);
+    context.fillStyle = turretIsSleeping ? '#4a4470' : '#3a2a1a';
+    context.strokeStyle = turretIsSleeping ? '#8d86a8' : '#ff9d3d';
+    context.lineWidth = 3;
+    context.beginPath();
+    for (let cornerIndex = 0; cornerIndex < 6; cornerIndex++) {
+      const cornerAngle = cornerIndex * Math.PI / 3;
+      if (cornerIndex === 0) context.moveTo(Math.cos(cornerAngle) * turretPixelRadius, Math.sin(cornerAngle) * turretPixelRadius);
+      else context.lineTo(Math.cos(cornerAngle) * turretPixelRadius, Math.sin(cornerAngle) * turretPixelRadius);
+    }
+    context.closePath();
+    context.fill();
+    context.stroke();
+    context.rotate(turret.aimAngle);
+    context.fillStyle = turretIsSleeping ? '#8d86a8' : '#ff9d3d';
+    context.fillRect(0, -turretPixelRadius * 0.2, turretPixelRadius * 1.25, turretPixelRadius * 0.4);
+    context.beginPath();
+    context.arc(0, 0, turretPixelRadius * 0.38, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+  for (const bullet of run.bullets) {
+    context.shadowColor = '#ff9d3d';
+    context.shadowBlur = 10;
+    context.fillStyle = '#ffe2b8';
+    context.beginPath();
+    context.arc(toScreenX(bullet.x), toScreenY(bullet.y), TURRET_BULLET_RADIUS_UNITS * pixelsPerUnit, 0, Math.PI * 2);
+    context.fill();
+    context.shadowBlur = 0;
+  }
+
+  // Security bots.
+  const botColorsByKind = { bouncer: '#ff5a5a', chaser: '#d04dff', splitter: '#ff9d3d', mini: '#ffb86b', boss: '#ff2e63' };
+  for (const bot of run.bots) {
+    const botScreenX = toScreenX(bot.x);
+    const botScreenY = toScreenY(bot.y);
+    const botPixelRadius = bot.radius * pixelsPerUnit;
+    const botIsDizzy = bot.stunnedSeconds > 0 || (bot.kind === 'boss' && bot.mode === 'dizzy');
+    let botBodyColor = botsAreFrozen ? '#7fb6ff' : botIsDizzy ? '#8d86a8' : botColorsByKind[bot.kind];
+    // A splitter flashes white just before it pops, as a warning.
+    if (bot.kind === 'splitter' && bot.secondsUntilSplit < 1.5 && !botsAreFrozen && Math.floor(animationClockSeconds * 10) % 2 === 0) botBodyColor = '#ffffff';
+    const angleToPlayer = Math.atan2(run.player.y - bot.y, run.player.x - bot.x);
+
+    // The Warden shows where it is about to dash.
+    if (bot.kind === 'boss' && bot.mode === 'aim' && !botsAreFrozen && !botIsDizzy) {
+      context.save();
+      context.beginPath();
+      context.rect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
+      context.clip();
+      context.strokeStyle = 'rgba(255, 46, 99, ' + (0.3 + 0.3 * Math.sin(animationClockSeconds * 24)).toFixed(2) + ')';
+      context.lineWidth = botPixelRadius * 1.6;
+      context.beginPath();
+      context.moveTo(botScreenX, botScreenY);
+      context.lineTo(botScreenX + Math.cos(bot.dashAngle) * pixelsPerUnit * 30, botScreenY + Math.sin(bot.dashAngle) * pixelsPerUnit * 30);
+      context.stroke();
+      context.restore();
+    }
+
+    context.save();
+    context.translate(botScreenX, botScreenY);
+    context.shadowColor = botBodyColor;
+    context.shadowBlur = 12;
+    context.fillStyle = botBodyColor;
+    context.beginPath();
+    if (bot.kind === 'chaser') {
+      // Hunter bots are arrowheads that always point at the player.
+      context.rotate(angleToPlayer);
+      context.moveTo(botPixelRadius * 1.15, 0);
+      context.lineTo(-botPixelRadius * 0.8, -botPixelRadius * 0.9);
+      context.lineTo(-botPixelRadius * 0.4, 0);
+      context.lineTo(-botPixelRadius * 0.8, botPixelRadius * 0.9);
+      context.closePath();
+      context.fill();
+      context.rotate(-angleToPlayer);
+    } else if (bot.kind === 'boss') {
+      // The Warden: a big spiked wheel.
+      const spikeCount = 10;
+      for (let pointIndex = 0; pointIndex < spikeCount * 2; pointIndex++) {
+        const pointAngle = bot.spinAngle * 0.6 + pointIndex * Math.PI / spikeCount;
+        const pointRadius = pointIndex % 2 === 0 ? botPixelRadius * 1.15 : botPixelRadius * 0.82;
+        if (pointIndex === 0) context.moveTo(Math.cos(pointAngle) * pointRadius, Math.sin(pointAngle) * pointRadius);
+        else context.lineTo(Math.cos(pointAngle) * pointRadius, Math.sin(pointAngle) * pointRadius);
+      }
+      context.closePath();
+      context.fill();
+      context.shadowBlur = 0;
+      context.fillStyle = '#2a0a18';
+      context.beginPath();
+      context.arc(0, 0, botPixelRadius * 0.62, 0, Math.PI * 2);
+      context.fill();
+    } else {
+      // Bouncer, splitter, and mini bots are spinning spiky squares of different sizes.
+      context.rotate(bot.spinAngle);
+      context.rect(-botPixelRadius * 0.8, -botPixelRadius * 0.8, botPixelRadius * 1.6, botPixelRadius * 1.6);
+      context.fill();
+      context.rotate(Math.PI / 4);
+      context.fillRect(-botPixelRadius * 0.8, -botPixelRadius * 0.8, botPixelRadius * 1.6, botPixelRadius * 1.6);
+      context.rotate(-bot.spinAngle - Math.PI / 4);
+      if (bot.kind === 'splitter') {
+        // A crack down the middle hints at what this one is going to do.
+        context.shadowBlur = 0;
+        context.strokeStyle = '#3a1a00';
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(-botPixelRadius * 0.15, -botPixelRadius * 0.95);
+        context.lineTo(botPixelRadius * 0.12, -botPixelRadius * 0.5);
+        context.moveTo(botPixelRadius * 0.12, botPixelRadius * 0.5);
+        context.lineTo(-botPixelRadius * 0.1, botPixelRadius * 0.95);
+        context.stroke();
+      }
+    }
+    context.shadowBlur = 0;
+    // One big eye that watches the player. Creepy, but it also shows kids the bots are "looking" for them.
+    const eyePixelRadius = bot.kind === 'boss' ? botPixelRadius * 0.36 : botPixelRadius * 0.42;
+    context.fillStyle = '#ffffff';
+    context.beginPath();
+    context.arc(0, 0, eyePixelRadius, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#0d0620';
+    context.beginPath();
+    if (botIsDizzy) {
+      // Dizzy eye: the pupil rolls around in a circle.
+      context.arc(Math.cos(animationClockSeconds * 12) * eyePixelRadius * 0.45, Math.sin(animationClockSeconds * 12) * eyePixelRadius * 0.45, eyePixelRadius * 0.4, 0, Math.PI * 2);
+    } else {
+      context.arc(Math.cos(angleToPlayer) * eyePixelRadius * 0.38, Math.sin(angleToPlayer) * eyePixelRadius * 0.38, eyePixelRadius * 0.48, 0, Math.PI * 2);
+    }
+    context.fill();
+    context.restore();
+  }
+
+  // Coin magnet range ring, so the upgrade is something the player can see working.
+  const playerScreenX = toScreenX(run.player.x);
+  const playerScreenY = toScreenY(run.player.y);
+  if (run.magnetRadius > 0 && run.phase !== 'ended') {
+    context.strokeStyle = 'rgba(255, 201, 77, 0.18)';
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(playerScreenX, playerScreenY, run.magnetRadius * pixelsPerUnit, 0, Math.PI * 2);
+    context.stroke();
+  }
+
+  // The player. Blinks while invulnerable after a hit. Hidden after getting zapped.
+  const playerIsBlinkedOff = run.player.invulnerableSeconds > 0 && Math.floor(animationClockSeconds * 14) % 2 === 0;
+  const playerIsGone = run.phase === 'ended' && run.outcome !== 'bailed' && run.outcome !== 'traced' && run.secondsSinceEnded > 0.05;
+  if (!playerIsBlinkedOff && !playerIsGone) {
+    const playerSpeedNow = Math.hypot(run.player.velocityX, run.player.velocityY);
+    const flameLength = playerSpeedNow > 0.5 ? 0.35 + 0.25 * Math.sin(animationClockSeconds * 40) : 0;
+    drawPlayerShip(context, playerScreenX, playerScreenY, PLAYER_RADIUS_UNITS * pixelsPerUnit * 1.15, run.player.facingAngle, flameLength);
+  }
+
+  // Particles and floating money text.
+  for (const particle of run.particles) {
+    context.globalAlpha = clampNumber(particle.lifeSeconds / 0.5, 0, 1);
+    context.fillStyle = particle.color;
+    context.fillRect(toScreenX(particle.x) - 2, toScreenY(particle.y) - 2, 4, 4);
+  }
+  context.font = '700 ' + (pixelsPerUnit * 0.4) + 'px "Chakra Petch", sans-serif';
+  for (const floatingText of run.floatingTexts) {
+    context.globalAlpha = clampNumber(floatingText.lifeSeconds / 0.5, 0, 1);
+    context.fillStyle = floatingText.color;
+    context.fillText(floatingText.text, toScreenX(floatingText.x), toScreenY(floatingText.y));
+  }
+  context.globalAlpha = 1;
+
+  // Red pulse over everything when the trace is almost complete.
+  if (traceFraction > 0.75 && run.phase === 'playing') {
+    const pulseStrength = (traceFraction - 0.75) / 0.25 * (0.08 + 0.07 * Math.sin(animationClockSeconds * 10));
+    context.fillStyle = 'rgba(255, 60, 60, ' + pulseStrength.toFixed(3) + ')';
+    context.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+  }
+  if (botsAreFrozen) {
+    context.fillStyle = 'rgba(127, 208, 255, 0.06)';
+    context.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+  }
+
+  // Active power-up timers, stacked in the top left corner of the vault.
+  let powerUpPillIndex = 0;
+  for (const powerUp of POWER_UP_LIST) {
+    const secondsRemaining = run.powerUpSecondsRemaining[powerUp.id];
+    if (secondsRemaining <= 0 || run.phase === 'ended') continue;
+    const pillX = arena.x + 10;
+    const pillY = arena.y + 10 + powerUpPillIndex * 30;
+    const pillWidth = 104;
+    const pillHeight = 24;
+    context.fillStyle = 'rgba(13, 6, 32, 0.8)';
+    context.fillRect(pillX, pillY, pillWidth, pillHeight);
+    context.fillStyle = powerUp.color;
+    context.globalAlpha = 0.35;
+    context.fillRect(pillX, pillY, pillWidth * clampNumber(secondsRemaining / powerUp.durationSeconds, 0, 1), pillHeight);
+    context.globalAlpha = 1;
+    context.strokeStyle = powerUp.color;
+    context.lineWidth = 2;
+    context.strokeRect(pillX, pillY, pillWidth, pillHeight);
+    context.font = '700 13px "Chakra Petch", ' + EMOJI_FONT_STACK;
+    context.fillText(powerUp.symbol + '  ' + Math.ceil(secondsRemaining) + 's', pillX + pillWidth / 2, pillY + pillHeight / 2 + 1);
+    powerUpPillIndex++;
+  }
+
+  // Combo counter, in the top right corner of the vault. The little bar shows how long until the combo runs out.
+  if (run.coinStreakCount >= 2 && run.phase === 'playing') {
+    const comboBonusPercent = Math.round(Math.min(COMBO_BONUS_MAXIMUM_FRACTION, COMBO_BONUS_PER_STEP_FRACTION * (run.coinStreakCount - 1)) * 100);
+    const comboRightX = arena.x + arena.width - 12;
+    const comboTopY = arena.y + 22;
+    const comboPopScale = 1 + 0.35 * clampNumber(1 - run.secondsSinceLastCoin / 0.18, 0, 1);   // quick "pop" on each new coin
+    context.textAlign = 'right';
+    context.font = (18 * comboPopScale) + 'px "Bungee", "Arial Black", sans-serif';
+    context.lineWidth = 4;
+    context.strokeStyle = '#0d0620';
+    context.fillStyle = comboBonusPercent >= COMBO_BONUS_MAXIMUM_FRACTION * 100 ? '#ff3d9a' : '#ffc94d';
+    context.strokeText('COMBO x' + run.coinStreakCount, comboRightX, comboTopY);
+    context.fillText('COMBO x' + run.coinStreakCount, comboRightX, comboTopY);
+    context.font = '700 12px "Chakra Petch", sans-serif';
+    context.fillStyle = '#f6f0ff';
+    context.fillText('+' + comboBonusPercent + '% MONEY', comboRightX, comboTopY + 18);
+    const comboTimeLeftFraction = clampNumber(1 - run.secondsSinceLastCoin / COMBO_WINDOW_SECONDS, 0, 1);
+    context.fillStyle = 'rgba(255, 201, 77, 0.8)';
+    context.fillRect(comboRightX - 90 * comboTimeLeftFraction, comboTopY + 28, 90 * comboTimeLeftFraction, 4);
+    context.textAlign = 'center';
+  }
+
+  // Big center text: the countdown, then short banners like "EXIT OPEN!".
+  let centerText = '';
+  if (run.phase === 'countdown' && run.countdownSecondsRemaining <= 3) centerText = String(Math.max(1, Math.ceil(run.countdownSecondsRemaining)));
+  else if (run.bannerSecondsRemaining > 0) centerText = run.bannerText;
+  if (centerText) {
+    const bannerFontSize = clampNumber(canvasWidthCssPixels / Math.max(6, centerText.length * 0.72), 18, run.phase === 'countdown' ? 110 : 56);
+    context.font = bannerFontSize + 'px "Bungee", "Arial Black", sans-serif';
+    context.lineWidth = Math.max(4, bannerFontSize * 0.12);
+    context.strokeStyle = '#0d0620';
+    context.fillStyle = '#ffc94d';
+    const bannerY = run.phase === 'countdown' ? arena.y + arena.height * 0.68 : arena.y + arena.height * 0.3;
+    context.strokeText(centerText, canvasWidthCssPixels / 2, bannerY);
+    context.fillText(centerText, canvasWidthCssPixels / 2, bannerY);
+  }
+
+  // Touch joystick.
+  if (touchJoystick.isActive && run.phase !== 'ended') {
+    context.strokeStyle = 'rgba(246, 240, 255, 0.35)';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(touchJoystick.originX, touchJoystick.originY, JOYSTICK_MAX_RADIUS_PIXELS, 0, Math.PI * 2);
+    context.stroke();
+    const stickOffsetX = touchJoystick.currentX - touchJoystick.originX;
+    const stickOffsetY = touchJoystick.currentY - touchJoystick.originY;
+    const stickDistance = Math.max(1, Math.hypot(stickOffsetX, stickOffsetY));
+    const stickClamp = Math.min(1, JOYSTICK_MAX_RADIUS_PIXELS / stickDistance);
+    context.fillStyle = 'rgba(47, 243, 224, 0.55)';
+    context.beginPath();
+    context.arc(touchJoystick.originX + stickOffsetX * stickClamp, touchJoystick.originY + stickOffsetY * stickClamp, 20, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
+/* -------------------------------------------------------------------------------------
+   6. INPUT, MAIN LOOP, AND STARTUP
+   ------------------------------------------------------------------------------------- */
+
+gameCanvas.addEventListener('pointerdown', (pointerEvent) => {
+  ensureAudioContextStarted();
+  if (currentScreenName !== 'hack' || !hackRun || hackRun.phase === 'ended') return;
+  touchJoystick.isActive = true;
+  touchJoystick.pointerId = pointerEvent.pointerId;
+  touchJoystick.originX = touchJoystick.currentX = pointerEvent.clientX;
+  touchJoystick.originY = touchJoystick.currentY = pointerEvent.clientY;
+  try { gameCanvas.setPointerCapture(pointerEvent.pointerId); } catch (captureError) { /* not supported everywhere; the game still works */ }
+  pointerEvent.preventDefault();
+});
+gameCanvas.addEventListener('pointermove', (pointerEvent) => {
+  if (!touchJoystick.isActive || pointerEvent.pointerId !== touchJoystick.pointerId) return;
+  touchJoystick.currentX = pointerEvent.clientX;
+  touchJoystick.currentY = pointerEvent.clientY;
+});
+function releaseJoystick(pointerEvent) { if (pointerEvent.pointerId === touchJoystick.pointerId) touchJoystick.isActive = false; }
+gameCanvas.addEventListener('pointerup', releaseJoystick);
+gameCanvas.addEventListener('pointercancel', releaseJoystick);
+
+const MOVEMENT_KEY_CODES = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
+window.addEventListener('keydown', (keyEvent) => {
+  if (currentScreenName === 'hack' && MOVEMENT_KEY_CODES.includes(keyEvent.code)) {
+    keysCurrentlyDown.add(keyEvent.code);
+    keyEvent.preventDefault();   // stop the arrow keys from scrolling the page mid-hack
+  }
+});
+window.addEventListener('keyup', (keyEvent) => keysCurrentlyDown.delete(keyEvent.code));
+window.addEventListener('blur', () => { keysCurrentlyDown.clear(); touchJoystick.isActive = false; });
+window.addEventListener('resize', resizeCanvasToWindow);
+
+document.getElementById('playButton').addEventListener('click', () => {
+  ensureAudioContextStarted();
+  saveData.hackerName = document.getElementById('hackerNameInput').value.trim().slice(0, 12);
+  writeSaveData();
+  soundEffects.exitOpen();
+  activePanelTabName = 'banks';
+  switchToScreen('hideout');
+  refreshHideoutScreen();
+});
+document.getElementById('tabBanks').addEventListener('click', () => { activePanelTabName = 'banks'; soundEffects.click(); document.getElementById('panelList').scrollTop = 0; refreshHideoutScreen(); });
+document.getElementById('tabBuild').addEventListener('click', () => { activePanelTabName = 'build'; soundEffects.click(); document.getElementById('panelList').scrollTop = 0; refreshHideoutScreen(); });
+document.getElementById('soundButton').addEventListener('click', () => {
+  saveData.soundMuted = !saveData.soundMuted;
+  writeSaveData();
+  ensureAudioContextStarted();
+  soundEffects.click();
+  refreshHideoutScreen();
+});
+document.getElementById('bailButton').addEventListener('click', () => { if (hackRun && hackRun.phase !== 'ended') endHackRun('bailed'); });
+document.getElementById('resultContinueButton').addEventListener('click', returnToHideoutFromResult);
+document.getElementById('winCloseButton').addEventListener('click', () => document.getElementById('winModal').classList.remove('is-open'));
+
+// Settings pop-up. The erase button needs two taps because confirm() pop-ups are blocked in some embeds
+// and a single tap would be far too easy for small fingers to hit by accident.
+let resetButtonIsArmed = false;
+document.getElementById('settingsButton').addEventListener('click', () => {
+  resetButtonIsArmed = false;
+  document.getElementById('resetButton').textContent = 'Erase my game and start over';
+  const statsLinesElement = document.getElementById('statsLines');
+  statsLinesElement.replaceChildren();
+  [['Hacks done', String(saveData.hacksCompleted)], ['Total loot ever', formatMoney(saveData.totalMoneyStolen)], ['Best single hack', formatMoney(saveData.bestSingleHackPayout)], ['Stars', getTotalStarCount() + ' / ' + BANK_LIST.length * STAR_LIST.length]].forEach(([labelText, valueText]) => {
+    const lineElement = createElementWithText('div', 'result-line');
+    lineElement.appendChild(createElementWithText('span', '', labelText));
+    lineElement.appendChild(createElementWithText('span', '', valueText));
+    statsLinesElement.appendChild(lineElement);
+  });
+  document.getElementById('settingsModal').classList.add('is-open');
+});
+document.getElementById('settingsCloseButton').addEventListener('click', () => document.getElementById('settingsModal').classList.remove('is-open'));
+document.getElementById('resetButton').addEventListener('click', () => {
+  if (!resetButtonIsArmed) {
+    resetButtonIsArmed = true;
+    document.getElementById('resetButton').textContent = 'Tap again to erase everything';
+    return;
+  }
+  debugLog('Save erased by the player.');
+  const keepSoundMuted = saveData.soundMuted;
+  saveData = createFreshSaveData();
+  saveData.soundMuted = keepSoundMuted;
+  writeSaveData();
+  document.getElementById('settingsModal').classList.remove('is-open');
+  document.getElementById('hackerNameInput').value = '';
+  switchToScreen('title');
+});
+
+let previousFrameTimestampMs = 0;
+function runGameLoopFrame(frameTimestampMs) {
+  // Clamp the time step so switching tabs and coming back does not teleport bots across the vault.
+  const deltaSeconds = Math.min(0.05, Math.max(0, (frameTimestampMs - previousFrameTimestampMs) / 1000));
+  previousFrameTimestampMs = frameTimestampMs;
+  animationClockSeconds += deltaSeconds;
+
+  if ((currentScreenName === 'hack' || currentScreenName === 'result') && hackRun) {
+    updateHackRun(deltaSeconds);
+    if (hackRun) { drawHackRun(); refreshHackHud(false); }
+  } else {
+    drawingContext.fillStyle = '#0d0620';
+    drawingContext.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
+    drawHideoutScene(deltaSeconds);
+  }
+  window.requestAnimationFrame(runGameLoopFrame);
+}
+
+function startGame() {
+  loadSaveData();
+  document.getElementById('hackerNameInput').value = saveData.hackerName || '';
+  document.getElementById('titleCredit').textContent = GAME_IDEA_CREDIT_NAME ? 'Game idea by ' + GAME_IDEA_CREDIT_NAME : '';
+  resizeCanvasToWindow();
+  switchToScreen('title');
+  window.requestAnimationFrame(runGameLoopFrame);
+  debugLog('Game ready. Try spaceHackerDebug.addMoney(1000) in the console.');
+}
+
+// Handy tools for testing from the browser console (and for the occasional cheat code).
+window.spaceHackerDebug = {
+  addMoney(amount) { saveData.money += amount; writeSaveData(); if (currentScreenName === 'hideout') refreshHideoutScreen(); debugLog('Cheat: added', amount, '| money now', saveData.money); return saveData.money; },
+  getSaveData() { return JSON.parse(JSON.stringify(saveData)); },
+  getHackRun() { return hackRun; },
+  startHackByIndex(bankIndex) { startHackRun(BANK_LIST[bankIndex]); },
+  endHack(outcomeName) { endHackRun(outcomeName || 'escaped'); },
+  // Try spaceHackerDebug.givePowerUp('emp') during a hack. The ids are: freeze, speed, double, emp.
+  givePowerUp(powerUpId) { if (hackRun && hackRun.phase === 'playing') activatePowerUp(hackRun, powerUpId); else debugLog('Start a hack first.'); },
+  clearStars() { saveData.bankStars = {}; writeSaveData(); if (currentScreenName === 'hideout') refreshHideoutScreen(); debugLog('Cheat: all stars cleared.'); },
+};
+
+startGame();
+</script>
+</body>
+</html>
