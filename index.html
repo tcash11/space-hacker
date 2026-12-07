@@ -111,7 +111,7 @@
   }
   .panel-tabs { display: flex; gap: 8px; padding: 10px 12px 8px; align-items: center; flex: none; }
   .tab-button {
-    flex: 1; font-family: var(--font-display); font-size: 0.95rem; padding: 10px 6px; border-radius: 10px;
+    flex: 1; font-family: var(--font-display); font-size: 0.9rem; padding: 10px 4px; border-radius: 10px;
     background: #24164d; color: var(--muted); border: 2px solid transparent;
   }
   .tab-button[aria-selected="true"] { background: var(--pink); color: #1a0520; box-shadow: 0 0 18px rgba(255, 61, 154, 0.5); }
@@ -133,6 +133,9 @@
   .hazard-list { color: var(--muted); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; line-height: 1.3; }
   .bank-stars { font-size: 1rem; letter-spacing: 3px; line-height: 1.1; color: #4a3a80; }
   .bank-stars .is-earned { color: var(--gold); text-shadow: 0 0 8px rgba(255, 201, 77, 0.7); }
+  .ship-preview { width: 44px; height: 44px; flex: none; }
+  .reward-tag { flex: none; min-width: 82px; text-align: center; font-family: var(--font-display); font-size: 0.8rem; padding: 8px 8px; border-radius: 10px; border: 2px solid var(--panel-edge); color: var(--muted); }
+  .reward-tag.is-unlocked { border-color: var(--cyan); color: var(--cyan); }
   .card-action {
     flex: none; font-family: var(--font-display); font-size: 0.9rem; padding: 10px 12px; border-radius: 10px; min-width: 82px;
     background: var(--gold); color: #1a0520; box-shadow: 0 3px 0 #b37a00; font-variant-numeric: tabular-nums;
@@ -147,8 +150,9 @@
 </div>
 <div id="hideoutPanel" class="screen-layer">
   <div class="panel-tabs" role="tablist">
-    <button id="tabBanks" class="tab-button" type="button" role="tab" aria-selected="true">HACK A BANK</button>
+    <button id="tabBanks" class="tab-button" type="button" role="tab" aria-selected="true">BANKS</button>
     <button id="tabBuild" class="tab-button" type="button" role="tab" aria-selected="false">BUILD</button>
+    <button id="tabShip" class="tab-button" type="button" role="tab" aria-selected="false">SHIP</button>
     <button id="soundButton" class="icon-button" type="button" aria-label="Sound on or off">🔊</button>
     <button id="settingsButton" class="icon-button" type="button" aria-label="Settings">⚙️</button>
   </div>
@@ -207,6 +211,8 @@
   .star-badge.is-new .star-shape { animation: starPop 0.6s ease-out 0.7s both; }
   .star-badge.is-new::after { content: 'NEW!'; color: var(--cyan); font-size: 0.6rem; }
   @keyframes starPop { 0% { transform: scale(0.2) rotate(-40deg); opacity: 0; } 70% { transform: scale(1.5) rotate(10deg); opacity: 1; } 100% { transform: scale(1) rotate(0deg); opacity: 1; } }
+  .reward-notes { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+  .reward-note { border: 2px solid var(--cyan); border-radius: 10px; padding: 8px 10px; font-size: 0.82rem; font-weight: 700; line-height: 1.35; color: var(--cyan); background: rgba(47, 243, 224, 0.08); }
   .plain-button { background: #24164d; border: 2px solid var(--panel-edge); border-radius: 10px; padding: 10px 16px; font-weight: 700; width: 100%; }
   .plain-button.is-danger { border-color: var(--danger); color: var(--danger); }
 </style>
@@ -216,6 +222,7 @@
     <p id="resultMessage"></p>
     <div id="resultLines" class="result-lines"></div>
     <div id="resultStars" class="star-row"></div>
+    <div id="resultRewards" class="reward-notes"></div>
     <button id="resultContinueButton" class="big-button" type="button">BACK TO HIDEOUT</button>
   </div>
 </div>
@@ -249,7 +256,7 @@
      1. GAME SETTINGS  <- the fun part to edit: banks, prices, upgrades, speeds
      2. Save data (remembers money and upgrades in the browser)
      3. Sound effects
-     4. Hideout screen (the parking lot scene, the bank list, the build shop)
+     4. Hideout screen (the matrix grid scene, the growing base, the bank list, the build shop, the ship tab)
      5. Hack mini-game (the vault you fly around in: gimmicks, enemies, power-ups, combos)
      6. Main loop and startup
 
@@ -285,13 +292,16 @@ const EXIT_OPENS_AT_COLLECTED_FRACTION = 0.5;
 // requiredHideoutLevel: 0 = Cardboard Box, 1 = Tent, 2 = Hacker Van, and so on.
 // gimmick: the special trick of that vault. Pick one from GIMMICK_INFO just below.
 // turretCount, splitterBotCount, hasBoss: the extra enemies (all optional, leave them out for none).
+// wallLayout: which set of walls the vault has. Pick one from WALL_LAYOUTS further down.
 const BANK_LIST = [
   { id: 'pluto',     name: 'Piggy Bank of Pluto',    emoji: '🐷', tagline: 'Tiny, cold, and barely guarded.',        requiredHideoutLevel: 0, coinCount: 10, coinValue: 10,   bouncerBotCount: 2, chaserBotCount: 0, botSpeed: 1.9, traceSeconds: 45, gimmick: 'none' },
-  { id: 'moon',      name: 'Moon Credit Union',      emoji: '🌙', tagline: 'Low gravity. Bouncy guards.',            requiredHideoutLevel: 1, coinCount: 12, coinValue: 30,   bouncerBotCount: 3, chaserBotCount: 0, botSpeed: 2.6, traceSeconds: 42, gimmick: 'lowGravity' },
-  { id: 'mars',      name: 'Mars Mega Bank',         emoji: '🔴', tagline: 'First bank with a hunter bot.',          requiredHideoutLevel: 2, coinCount: 14, coinValue: 100,  bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.0, traceSeconds: 44, gimmick: 'laserGates' },
-  { id: 'saturn',    name: 'Saturn Savings & Rings', emoji: '🪐', tagline: 'Rings of lasers. Real ones this time.',  requiredHideoutLevel: 3, coinCount: 16, coinValue: 350,  bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.3, traceSeconds: 48, gimmick: 'laserRings', turretCount: 1 },
-  { id: 'galactic',  name: 'Galactic Reserve',       emoji: '🌌', tagline: 'The whole galaxy keeps its money here.', requiredHideoutLevel: 4, coinCount: 18, coinValue: 1200, bouncerBotCount: 3, chaserBotCount: 2, botSpeed: 3.6, traceSeconds: 52, gimmick: 'laserSweep', turretCount: 1, splitterBotCount: 1 },
-  { id: 'blackhole', name: 'Black Hole Vault',       emoji: '🕳️', tagline: 'Nothing escapes. Except you.',           requiredHideoutLevel: 5, coinCount: 20, coinValue: 4000, bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 4.0, traceSeconds: 56, gimmick: 'gravityWell', turretCount: 2, splitterBotCount: 1, hasBoss: true },
+  { id: 'moon',      name: 'Moon Credit Union',      emoji: '🌙', tagline: 'Low gravity. Bouncy guards.',            requiredHideoutLevel: 1, coinCount: 12, coinValue: 30,   bouncerBotCount: 3, chaserBotCount: 0, botSpeed: 2.6, traceSeconds: 42, gimmick: 'lowGravity', wallLayout: 'pillars' },
+  { id: 'mars',      name: 'Mars Mega Bank',         emoji: '🔴', tagline: 'First bank with a hunter bot.',          requiredHideoutLevel: 2, coinCount: 14, coinValue: 100,  bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.0, traceSeconds: 44, gimmick: 'laserGates', wallLayout: 'shelters' },
+  { id: 'saturn',    name: 'Saturn Savings & Rings', emoji: '🪐', tagline: 'Rings of lasers. Real ones this time.',  requiredHideoutLevel: 3, coinCount: 16, coinValue: 350,  bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.3, traceSeconds: 48, gimmick: 'laserRings', wallLayout: 'corners', turretCount: 1 },
+  { id: 'galactic',  name: 'Galactic Reserve',       emoji: '🌌', tagline: 'The whole galaxy keeps its money here.', requiredHideoutLevel: 4, coinCount: 18, coinValue: 1200, bouncerBotCount: 3, chaserBotCount: 2, botSpeed: 3.6, traceSeconds: 52, gimmick: 'laserSweep', wallLayout: 'posts', turretCount: 1, splitterBotCount: 1 },
+  { id: 'blackhole', name: 'Black Hole Vault',       emoji: '🕳️', tagline: 'Nothing escapes. Except you.',           requiredHideoutLevel: 5, coinCount: 20, coinValue: 4000, bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 4.0, traceSeconds: 56, gimmick: 'gravityWell', wallLayout: 'bunkers', turretCount: 2, splitterBotCount: 1, hasBoss: true },
+  // The secret bank. requiredStarCount locks it behind stars instead of a base level.
+  { id: 'glitch',    name: 'The Glitch Bank',        emoji: '👾', tagline: 'It is not supposed to exist.',           requiredHideoutLevel: 0, requiredStarCount: 10, coinCount: 22, coinValue: 2500, bouncerBotCount: 3, chaserBotCount: 1, botSpeed: 3.6, traceSeconds: 58, gimmick: 'laserGates', wallLayout: 'maze', turretCount: 1, splitterBotCount: 1 },
 ];
 
 // VAULT GIMMICKS. The name shows on the bank card, the hint shows during the countdown.
@@ -322,6 +332,7 @@ const POWER_UP_LIST = [
   { id: 'speed',  symbol: '⚡',   bannerText: 'TURBO!',        color: '#5eff8c', durationSeconds: 5 },   // fly 50% faster
   { id: 'double', symbol: '2X',  bannerText: 'DOUBLE MONEY!', color: '#ffc94d', durationSeconds: 6 },   // every coin pays double
   { id: 'emp',    symbol: 'EMP', bannerText: 'EMP BLAST!',    color: '#ff9d3d', durationSeconds: 5 },   // lasers and turrets switch off, bots get stunned
+  { id: 'heart',  symbol: '♥',   bannerText: 'SHIELD BACK!',  color: '#ff3d9a', durationSeconds: 0, requiredStarReward: 'heartPowerUp' },   // gives one lost shield back (a star reward)
 ];
 
 // STARS. Every bank has three to earn. They are saved, so old banks are worth replaying.
@@ -337,33 +348,125 @@ function makeRepeatedLevels(levelName, levelEmoji, priceList, perkText) {
 }
 
 // Everything that can be bought on the BUILD tab.
-// lot.x: -1 is the left edge of the parking lot, +1 is the right edge.
-// lot.depth: 0 is far away by the skyline, 1 is right up front.
+// lot.x: -1 is the left edge of the grid, +1 is the right edge.
+// lot.depth: 0 is far away by the horizon, 1 is right up front.
+// powerPerLevel: how much BASE POWER each level adds. Power is only a score for now. It is here
+//   so a future multiplayer mode can use it to decide how strong a base's defenses are.
+// defenseRole: a note for that same future mode about what the item would do when the base is attacked.
 // The perks themselves (speed, shields, and so on) are calculated in the "perk math" functions below.
 const UPGRADE_LIST = [
-  { id: 'hideout', group: 'YOUR HIDEOUT', baseName: 'Cardboard Box', baseEmoji: '📦',
+  // The base is drawn with code (see drawSciFiBase), and it gets bigger with every level.
+  // The emoji here are only used on the shop cards.
+  { id: 'hideout', group: 'YOUR BASE', baseName: 'Data Crate', baseEmoji: '📦', powerPerLevel: 10,
     levels: [
-      { name: 'Tent',           emoji: '⛺', price: 250 },
-      { name: 'Hacker Van',     emoji: '🚐', price: 1500 },
-      { name: 'Neon House',     emoji: '🏠', price: 7000 },
+      { name: 'Signal Pod',     emoji: '🛰️', price: 250 },
+      { name: 'Hacker Bunker',  emoji: '🏭', price: 1500 },
+      { name: 'Neon Citadel',   emoji: '🏯', price: 7000 },
       { name: 'Cyber Fortress', emoji: '🏰', price: 30000 },
-      { name: 'UFO Tower',      emoji: '🛸', price: 120000 },
+      { name: 'Star Spire',     emoji: '🗼', price: 120000 },
     ],
     lot: { x: 0, depth: 0.36, sizeMultiplier: 2.0 } },
 
-  { id: 'hoverboard', group: 'HACKER GEAR', levels: makeRepeatedLevels('Hover Board',      '🛹', [150, 2000, 25000], 'Fly 15% faster'),               lot: { x: 0.28,  depth: 0.86, sizeMultiplier: 1 } },
-  { id: 'shield',     group: 'HACKER GEAR', levels: makeRepeatedLevels('Shield Generator', '🛡️', [200, 3000, 40000], '+1 shield in every hack'),      lot: { x: 0.48,  depth: 0.18, sizeMultiplier: 1.0 } },
-  { id: 'scrambler',  group: 'HACKER GEAR', levels: makeRepeatedLevels('Signal Scrambler', '📡', [300, 4000, 50000], 'Security trace is 25% slower'), lot: { x: -0.44, depth: 0.16, sizeMultiplier: 1.1 } },
-  { id: 'magnet',     group: 'HACKER GEAR', levels: makeRepeatedLevels('Coin Magnet',      '🧲', [400, 5000, 60000], 'Pulls coins from farther away'), lot: { x: -0.28, depth: 0.84, sizeMultiplier: 1 } },
-  { id: 'dog',        group: 'HACKER GEAR', levels: makeRepeatedLevels('Robo-Dog Byte',    '🐕', [600, 8000, 90000], 'Sniffs out 20% more loot'),      lot: { x: 0,     depth: 0.97, sizeMultiplier: 1 } },
+  { id: 'hoverboard', group: 'HACKER GEAR', powerPerLevel: 5, levels: makeRepeatedLevels('Hover Board', '🛹', [150, 2000, 25000], 'Fly 15% faster'),                      lot: { x: 0.3, depth: 0.9, sizeMultiplier: 1 } },
+  { id: 'shield',     group: 'HACKER GEAR', powerPerLevel: 5, levels: makeRepeatedLevels('Shield Generator', '🛡️', [200, 3000, 40000], '+1 shield in every hack'),         lot: { x: 0.62, depth: 0.52, sizeMultiplier: 1.0 } },
+  { id: 'scrambler',  group: 'HACKER GEAR', powerPerLevel: 5, levels: makeRepeatedLevels('Signal Scrambler', '📡', [300, 4000, 50000], 'Security trace is 25% slower'),    lot: { x: -0.62, depth: 0.52, sizeMultiplier: 1.1 } },
+  { id: 'magnet',     group: 'HACKER GEAR', powerPerLevel: 5, levels: makeRepeatedLevels('Coin Magnet', '🧲', [400, 5000, 60000], 'Pulls coins from farther away'),        lot: { x: -0.3, depth: 0.9, sizeMultiplier: 1 } },
+  { id: 'dog',        group: 'HACKER GEAR', powerPerLevel: 5, levels: makeRepeatedLevels('Robo-Dog Byte', '🐕', [600, 8000, 90000], 'Sniffs out 20% more loot'),           lot: { x: 0, depth: 0.97, sizeMultiplier: 1 } },
 
-  { id: 'palm',   group: 'COOL STUFF', levels: [{ name: 'Holo Palm Tree',    emoji: '🌴', price: 100,    perkText: 'Every LA hideout needs one' }],     lot: { x: -0.9,  depth: 0.5,  sizeMultiplier: 1.6 } },
-  { id: 'pizza',  group: 'COOL STUFF', levels: [{ name: 'Pizza Machine',     emoji: '🍕', price: 800,    perkText: 'Hacking makes you hungry' }],       lot: { x: 0.5,   depth: 0.66, sizeMultiplier: 1 } },
-  { id: 'arcade', group: 'COOL STUFF', levels: [{ name: 'Arcade Machine',    emoji: '🕹️', price: 4000,   perkText: 'For practice. Obviously.' }],       lot: { x: -0.55, depth: 0.62, sizeMultiplier: 1.1 } },
-  { id: 'car',    group: 'COOL STUFF', levels: [{ name: 'Hover Car',         emoji: '🚗', price: 20000,  perkText: 'It is a parking lot, after all' }], lot: { x: 0.88,  depth: 0.5,  sizeMultiplier: 1.4 } },
-  { id: 'robot',  group: 'COOL STUFF', levels: [{ name: 'Giant Robot Guard', emoji: '🤖', price: 100000, perkText: 'Nobody messes with your lot' }],    lot: { x: -0.86, depth: 0.08, sizeMultiplier: 1.6 } },
+  // BASE MODULES plug into the base with a power cable, and each one switches on a new ability.
+  { id: 'palm',   group: 'BASE MODULES', powerPerLevel: 8,  defenseRole: 'Hologram decoy: hides the real base',  levels: [{ name: 'Holo Palm Tree', emoji: '🌴', price: 100, perkText: 'Plugged in: power-ups last 25% longer' }],              lot: { x: -0.95, depth: 0.42, sizeMultiplier: 1.6 } },
+  { id: 'pizza',  group: 'BASE MODULES', powerPerLevel: 15, defenseRole: 'Repair station: heals the base',       levels: [{ name: 'Pizza Machine', emoji: '🍕', price: 800, perkText: 'Plugged in: +1 extra shield (snack power)' }],            lot: { x: 0.8, depth: 0.8, sizeMultiplier: 1 } },
+  { id: 'arcade', group: 'BASE MODULES', powerPerLevel: 25, defenseRole: 'Targeting computer: aims the turrets', levels: [{ name: 'Arcade Machine', emoji: '🕹️', price: 4000, perkText: 'Plugged in: combos last longer before they reset' }], lot: { x: -0.8, depth: 0.8, sizeMultiplier: 1.1 } },
+  { id: 'car',    group: 'BASE MODULES', powerPerLevel: 40, defenseRole: 'Patrol car: chases intruders',         levels: [{ name: 'Hover Car', emoji: '🚗', price: 20000, perkText: 'Plugged in: the security trace starts 4 seconds late' }],  lot: { x: 0.95, depth: 0.42, sizeMultiplier: 1.4 } },
+  { id: 'robot',  group: 'BASE MODULES', powerPerLevel: 60, defenseRole: 'Heavy guard: blocks the front gate',   levels: [{ name: 'Giant Robot Guard', emoji: '🤖', price: 100000, perkText: 'Plugged in: blocks the first hit of every hack' }], lot: { x: -0.92, depth: 0.08, sizeMultiplier: 1.6 } },
 
-  { id: 'rocket', group: 'THE BIG ONE', levels: [{ name: 'Getaway Rocket', emoji: '🚀', price: 1000000, perkText: 'Costs 1000 thousand dollars. Buy it to finish the hideout!' }], lot: { x: 0.86, depth: 0.06, sizeMultiplier: 1.9 } },
+  { id: 'rocket', group: 'THE BIG ONE', powerPerLevel: 100, defenseRole: 'Escape rocket: saves the loot', levels: [{ name: 'Getaway Rocket', emoji: '🚀', price: 1000000, perkText: 'Costs 1000 thousand dollars. Finishes the base, and starts every hack with a Turbo boost!' }], lot: { x: 0.92, depth: 0.08, sizeMultiplier: 1.9 } },
+];
+
+// What each base module does once it is plugged in. Change the numbers here to rebalance them.
+const PALM_POWER_UP_DURATION_MULTIPLIER = 1.25;
+const PIZZA_BONUS_SHIELD_COUNT = 1;
+const ARCADE_EXTRA_COMBO_SECONDS = 0.75;
+const HOVER_CAR_TRACE_HEAD_START_SECONDS = 4;
+const ROBOT_GUARD_BLOCKS_PER_HACK = 1;
+const ROCKET_LAUNCH_TURBO_SECONDS = 3;
+
+// VAULT WALLS. Each layout is a list of blocks. centerXFraction and centerYFraction say where the
+// middle of the block goes (0.5, 0.5 is the middle of the vault), so a layout fits every screen shape.
+// Walls stop your ship, bounce the bots, and block turret bullets, so they are great to hide behind.
+// Keep blocks away from the bottom middle, because that is where the ship starts and escapes.
+const WALL_LAYOUTS = {
+  none: [],
+  pillars: [
+    { centerXFraction: 0.28, centerYFraction: 0.4, widthUnits: 1.6, heightUnits: 1.6 },
+    { centerXFraction: 0.72, centerYFraction: 0.6, widthUnits: 1.6, heightUnits: 1.6 },
+  ],
+  shelters: [
+    { centerXFraction: 0.75, centerYFraction: 0.26, widthUnits: 2.6, heightUnits: 0.6 },
+    { centerXFraction: 0.25, centerYFraction: 0.7, widthUnits: 2.6, heightUnits: 0.6 },
+    { centerXFraction: 0.2, centerYFraction: 0.16, widthUnits: 0.6, heightUnits: 1.8 },
+  ],
+  corners: [
+    { centerXFraction: 0.17, centerYFraction: 0.17, widthUnits: 1.5, heightUnits: 1.5 },
+    { centerXFraction: 0.83, centerYFraction: 0.17, widthUnits: 1.5, heightUnits: 1.5 },
+    { centerXFraction: 0.17, centerYFraction: 0.72, widthUnits: 1.5, heightUnits: 1.5 },
+    { centerXFraction: 0.83, centerYFraction: 0.72, widthUnits: 1.5, heightUnits: 1.5 },
+  ],
+  posts: [
+    { centerXFraction: 0.3, centerYFraction: 0.28, widthUnits: 0.5, heightUnits: 2.2 },
+    { centerXFraction: 0.7, centerYFraction: 0.28, widthUnits: 0.5, heightUnits: 2.2 },
+    { centerXFraction: 0.3, centerYFraction: 0.62, widthUnits: 0.5, heightUnits: 2.2 },
+    { centerXFraction: 0.7, centerYFraction: 0.62, widthUnits: 0.5, heightUnits: 2.2 },
+  ],
+  bunkers: [
+    { centerXFraction: 0.2, centerYFraction: 0.2, widthUnits: 2.2, heightUnits: 0.6 },
+    { centerXFraction: 0.8, centerYFraction: 0.2, widthUnits: 2.2, heightUnits: 0.6 },
+    { centerXFraction: 0.18, centerYFraction: 0.8, widthUnits: 2.0, heightUnits: 0.6 },
+    { centerXFraction: 0.82, centerYFraction: 0.8, widthUnits: 2.0, heightUnits: 0.6 },
+  ],
+  maze: [
+    { centerXFraction: 0.27, centerYFraction: 0.18, widthUnits: 3.0, heightUnits: 0.5 },
+    { centerXFraction: 0.78, centerYFraction: 0.2, widthUnits: 0.5, heightUnits: 2.6 },
+    { centerXFraction: 0.18, centerYFraction: 0.5, widthUnits: 0.5, heightUnits: 3.0 },
+    { centerXFraction: 0.8, centerYFraction: 0.46, widthUnits: 2.4, heightUnits: 0.5 },
+    { centerXFraction: 0.3, centerYFraction: 0.78, widthUnits: 2.6, heightUnits: 0.5 },
+    { centerXFraction: 0.74, centerYFraction: 0.76, widthUnits: 0.5, heightUnits: 2.2 },
+  ],
+};
+
+// STAR REWARDS. Earning stars unlocks these, in order. The ids are checked in the code, so to add a
+// reward you add a line here and then use hasStarReward('yourId') wherever it should matter.
+const STAR_REWARD_LIST = [
+  { id: 'heartPowerUp', starsNeeded: 5,  emoji: '💖', name: 'Heart Power-Up',  description: 'A new power-up shows up in vaults and gives one shield back.' },
+  { id: 'glitchBank',   starsNeeded: 10, emoji: '👾', name: 'The Glitch Bank', description: 'A secret maze bank with a huge payout.' },
+  { id: 'goldShip',     starsNeeded: 15, emoji: '🥇', name: 'Solid Gold Ship',  description: 'A gold paint job for your ship.' },
+  { id: 'rainbowTrail', starsNeeded: 21, emoji: '🌈', name: 'Rainbow Trail',    description: 'Every star in the game. Your engine burns in rainbow.' },
+];
+
+// SHIP STYLES for the SHIP tab. Add a line to add a new choice. requiredStarReward locks a choice
+// behind one of the star rewards above.
+const SHIP_COLOR_LIST = [
+  { id: 'cyan',   name: 'Laser Cyan',   hullColor: '#2ff3e0', edgeColor: '#eaffff' },
+  { id: 'pink',   name: 'Hot Pink',     hullColor: '#ff3d9a', edgeColor: '#ffe3f1' },
+  { id: 'green',  name: 'Matrix Green', hullColor: '#39ff7a', edgeColor: '#e6ffee' },
+  { id: 'orange', name: 'Lava Orange',  hullColor: '#ff9d3d', edgeColor: '#fff0dd' },
+  { id: 'purple', name: 'Void Purple',  hullColor: '#b66bff', edgeColor: '#f1e3ff' },
+  { id: 'white',  name: 'Ghost White',  hullColor: '#f6f0ff', edgeColor: '#ffffff' },
+  { id: 'gold',   name: 'Solid Gold',   hullColor: '#ffc94d', edgeColor: '#fff3c4', requiredStarReward: 'goldShip' },
+];
+const SHIP_TRAIL_LIST = [
+  { id: 'gold',    name: 'Gold Flame',    trailColor: '#ffc94d' },
+  { id: 'ice',     name: 'Ice Jet',       trailColor: '#7fd0ff' },
+  { id: 'plasma',  name: 'Pink Plasma',   trailColor: '#ff3d9a' },
+  { id: 'toxic',   name: 'Toxic Green',   trailColor: '#39ff7a' },
+  { id: 'rainbow', name: 'Rainbow Trail', trailColor: 'rainbow', requiredStarReward: 'rainbowTrail' },
+];
+// Shapes are lists of [x, y] corner points. The nose of the ship points toward +x, and 1 is the ship's size.
+const SHIP_SHAPE_LIST = [
+  { id: 'dart',   name: 'Dart',     points: [[1, 0], [-0.75, -0.7], [-0.35, 0], [-0.75, 0.7]] },
+  { id: 'wing',   name: 'Wide Wing', points: [[0.9, 0], [0.1, -0.3], [-0.8, -0.95], [-0.45, 0], [-0.8, 0.95], [0.1, 0.3]] },
+  { id: 'needle', name: 'Needle',   points: [[1.15, 0], [-0.2, -0.36], [-0.85, -0.5], [-0.55, 0], [-0.85, 0.5], [-0.2, 0.36]] },
+  { id: 'saucer', name: 'Saucer',   points: [[0.85, 0], [0.6, -0.6], [0, -0.85], [-0.6, -0.6], [-0.85, 0], [-0.6, 0.6], [0, 0.85], [0.6, 0.6]] },
 ];
 
 /* -------------------------------------------------------------------------------------
@@ -414,6 +517,7 @@ function createFreshSaveData() {
     hasWonGame: false,
     hasSeenControlsHint: false,
     bankStars: {},              // for example { pluto: { escaped: true, cleanSweep: true } }
+    shipStyle: { colorId: 'cyan', trailId: 'gold', shapeId: 'dart' },   // picked on the SHIP tab
   };
 }
 
@@ -429,6 +533,7 @@ function loadSaveData() {
     saveData = Object.assign(createFreshSaveData(), parsedSave);
     saveData.upgradeLevels = Object.assign({}, parsedSave.upgradeLevels);
     saveData.bankStars = Object.assign({}, parsedSave.bankStars);   // missing in saves from before stars existed, which is fine
+    saveData.shipStyle = Object.assign({}, createFreshSaveData().shipStyle, parsedSave.shipStyle);
     debugLog('Save loaded.', JSON.stringify(saveData));
   } catch (loadError) {
     debugLog('Could not load the save. Playing without one.', loadError);
@@ -459,7 +564,7 @@ function getHideoutLevelName(hideoutLevel) {
 }
 
 function getPlayerSpeedUnitsPerSecond() { return BASE_PLAYER_SPEED_UNITS_PER_SECOND * (1 + 0.15 * getUpgradeLevel('hoverboard')); }
-function getStartingShieldCount() { return BASE_SHIELD_COUNT + getUpgradeLevel('shield'); }
+function getStartingShieldCount() { return BASE_SHIELD_COUNT + getUpgradeLevel('shield') + (ownsUpgrade('pizza') ? PIZZA_BONUS_SHIELD_COUNT : 0); }
 function getTraceSecondsForBank(bank) { return bank.traceSeconds * (1 + 0.25 * getUpgradeLevel('scrambler')); }
 function getCoinMagnetRadiusUnits() { return getUpgradeLevel('magnet') === 0 ? 0 : 1.0 + 0.6 * getUpgradeLevel('magnet'); }
 function getRoboDogBonusFraction() { return 0.2 * getUpgradeLevel('dog'); }
@@ -475,12 +580,21 @@ function getBankHazardSummary(bank) {
   const hazardNames = [];
   const gimmickInfo = GIMMICK_INFO[bank.gimmick || 'none'];
   if (gimmickInfo) hazardNames.push(gimmickInfo.name);
+  if (bank.wallLayout && bank.wallLayout !== 'none') hazardNames.push('WALLS');
   if (bank.chaserBotCount > 0) hazardNames.push('HUNTERS');
   if (bank.turretCount > 0) hazardNames.push('TURRETS');
   if (bank.splitterBotCount > 0) hazardNames.push('SPLITTER');
   if (bank.hasBoss) hazardNames.push('THE WARDEN');
   return hazardNames.join(' · ');
 }
+
+// Base module perks. Each one only works once the module is bought and plugged in.
+function ownsUpgrade(upgradeId) { return getUpgradeLevel(upgradeId) > 0; }
+function getComboWindowSeconds() { return COMBO_WINDOW_SECONDS + (ownsUpgrade('arcade') ? ARCADE_EXTRA_COMBO_SECONDS : 0); }
+function getPowerUpDurationMultiplier() { return ownsUpgrade('palm') ? PALM_POWER_UP_DURATION_MULTIPLIER : 1; }
+function getTraceHeadStartSeconds() { return ownsUpgrade('car') ? HOVER_CAR_TRACE_HEAD_START_SECONDS : 0; }
+function getRobotGuardBlockCount() { return ownsUpgrade('robot') ? ROBOT_GUARD_BLOCKS_PER_HACK : 0; }
+function isBankUnlocked(bank) { return getUpgradeLevel('hideout') >= bank.requiredHideoutLevel && getTotalStarCount() >= (bank.requiredStarCount || 0); }
 
 function getMaximumLootForBank(bank) {
   const normalCoinCount = bank.coinCount - GEMS_PER_BANK;
@@ -598,22 +712,27 @@ function switchToScreen(newScreenName) {
    4. HIDEOUT SCREEN
    ------------------------------------------------------------------------------------- */
 
-/* ----- 4a. The parking lot scene, drawn on the canvas ----- */
+/* ----- 4a. The hideout scene, drawn on the canvas -----
+   The parking lot in LA is now a digital grid inside the network: falling code in the sky,
+   wireframe data towers on the horizon, and a glowing grid floor. The LOT 404 sign is still there. */
 
-const skylineRandom = createSeededRandom(1002026);
-const skylineBuildings = [];
-for (let buildingIndex = 0, cursorX = -0.02; cursorX < 1.02; buildingIndex++) {
-  const buildingWidth = 0.035 + skylineRandom() * 0.06;
-  skylineBuildings.push({
-    x: cursorX, width: buildingWidth, height: 0.12 + skylineRandom() * 0.5,
-    hasAntenna: skylineRandom() < 0.35, isRuined: skylineRandom() < 0.25,
-    windowSeed: Math.floor(skylineRandom() * 100000),
-  });
-  cursorX += buildingWidth + skylineRandom() * 0.012;
+const sceneRandom = createSeededRandom(1002026);
+const dataTowers = [];
+for (let towerIndex = 0, cursorX = -0.02; cursorX < 1.02; towerIndex++) {
+  const towerWidth = 0.04 + sceneRandom() * 0.07;
+  dataTowers.push({ x: cursorX, width: towerWidth, height: 0.1 + sceneRandom() * 0.42, blinkOffset: sceneRandom() * 6.28, hasAntenna: sceneRandom() < 0.4 });
+  cursorX += towerWidth + 0.01 + sceneRandom() * 0.03;
 }
-const skyStars = Array.from({ length: 70 }, () => ({ x: skylineRandom(), y: skylineRandom(), size: 0.6 + skylineRandom() * 1.6, twinkleOffset: skylineRandom() * 6.28 }));
-const flyingCars = Array.from({ length: 5 }, (unused, carIndex) => ({ lane: 0.12 + carIndex * 0.085, speed: (0.03 + skylineRandom() * 0.05) * (carIndex % 2 ? -1 : 1), offset: skylineRandom(), color: ['#2ff3e0', '#ff3d9a', '#ffc94d'][carIndex % 3] }));
+const CODE_RAIN_GLYPHS = '01<>[]{}$#%&*+=/\\XZKHAEF7394';
+const CODE_RAIN_TAIL_COLORS = Array.from({ length: 8 }, (unused, shadeIndex) => 'rgba(0, 255, 102, ' + (0.08 + 0.1 * shadeIndex).toFixed(2) + ')');
 let hideoutSparkles = [];   // little celebration particles when something is bought (screen pixels)
+
+// A cheap repeatable "random" number between 0 and 1 for any whole number. Used so the code rain and
+// the base windows look random but do not reshuffle on every frame.
+function hashToUnitNumber(wholeNumber) {
+  const sineValue = Math.sin(wholeNumber * 12.9898 + 4.1414) * 43758.5453;
+  return sineValue - Math.floor(sineValue);
+}
 
 function getLotItemScreenPosition(upgrade, sceneRectangle) {
   const horizonY = sceneRectangle.y + sceneRectangle.height * 0.5;
@@ -629,29 +748,52 @@ function getLotItemScreenPosition(upgrade, sceneRectangle) {
   };
 }
 
-function drawPlayerShip(context, centerX, centerY, shipSize, angleRadians, flameLength) {
+/* ----- The player's ship. Color, trail, and shape come from the SHIP tab. ----- */
+
+function hasStarReward(starRewardId) {
+  const starReward = STAR_REWARD_LIST.find((reward) => reward.id === starRewardId);
+  return Boolean(starReward) && getTotalStarCount() >= starReward.starsNeeded;
+}
+function isShipStyleChoiceUnlocked(styleChoice) { return !styleChoice.requiredStarReward || hasStarReward(styleChoice.requiredStarReward); }
+
+// Looks up the saved choices. Anything missing or still locked falls back to the first choice in its list.
+function getCurrentShipStyle() {
+  const savedStyle = saveData.shipStyle || {};
+  const pickFromList = (choiceList, savedId) => {
+    const savedChoice = choiceList.find((choice) => choice.id === savedId);
+    return savedChoice && isShipStyleChoiceUnlocked(savedChoice) ? savedChoice : choiceList[0];
+  };
+  return { color: pickFromList(SHIP_COLOR_LIST, savedStyle.colorId), trail: pickFromList(SHIP_TRAIL_LIST, savedStyle.trailId), shape: pickFromList(SHIP_SHAPE_LIST, savedStyle.shapeId) };
+}
+
+// shipStyle is optional. The SHIP tab passes one in to draw its little preview pictures.
+function drawPlayerShip(context, centerX, centerY, shipSize, angleRadians, flameLength, shipStyle) {
+  const style = shipStyle || getCurrentShipStyle();
+  const trailColor = style.trail.trailColor === 'rainbow' ? 'hsl(' + Math.floor((animationClockSeconds * 300) % 360) + ', 100%, 60%)' : style.trail.trailColor;
   context.save();
   context.translate(centerX, centerY);
   context.rotate(angleRadians);
   if (flameLength > 0) {
-    context.fillStyle = '#ffc94d';
+    context.fillStyle = trailColor;
+    context.shadowColor = trailColor;
+    context.shadowBlur = shipSize * 0.6;
     context.beginPath();
     context.moveTo(-shipSize * 0.4, -shipSize * 0.28);
     context.lineTo(-shipSize * (0.6 + flameLength), 0);
     context.lineTo(-shipSize * 0.4, shipSize * 0.28);
     context.fill();
   }
-  context.shadowColor = '#2ff3e0';
+  context.shadowColor = style.color.hullColor;
   context.shadowBlur = shipSize * 0.8;
-  context.fillStyle = '#2ff3e0';
-  context.strokeStyle = '#eaffff';
+  context.fillStyle = style.color.hullColor;
+  context.strokeStyle = style.color.edgeColor;
   context.lineWidth = Math.max(1.5, shipSize * 0.1);
   context.lineJoin = 'round';
   context.beginPath();
-  context.moveTo(shipSize, 0);
-  context.lineTo(-shipSize * 0.75, -shipSize * 0.7);
-  context.lineTo(-shipSize * 0.35, 0);
-  context.lineTo(-shipSize * 0.75, shipSize * 0.7);
+  style.shape.points.forEach(([pointX, pointY], pointIndex) => {
+    if (pointIndex === 0) context.moveTo(pointX * shipSize, pointY * shipSize);
+    else context.lineTo(pointX * shipSize, pointY * shipSize);
+  });
   context.closePath();
   context.fill();
   context.shadowBlur = 0;
@@ -663,152 +805,358 @@ function drawPlayerShip(context, centerX, centerY, shipSize, angleRadians, flame
   context.restore();
 }
 
+/* ----- The base. Six blueprints, one per level, each one bigger than the last. -----
+   Every size is in "base units". x is how far left or right of the middle a part sits, bottom is how
+   high off the ground it starts. To redesign a level, change its list of parts. */
+
+const BASE_BLUEPRINTS = [
+  // Level 0: Data Crate
+  { widthUnits: 1.0, parts: [
+    { type: 'block', x: 0, width: 1.0, height: 0.8, bottom: 0 },
+  ] },
+  // Level 1: Signal Pod
+  { widthUnits: 1.5, parts: [
+    { type: 'block', x: 0, width: 1.5, height: 0.45, bottom: 0 },
+    { type: 'dome', x: 0, radius: 0.6, bottom: 0.45 },
+    { type: 'antenna', x: 0.5, height: 1.0, bottom: 0.45 },
+  ] },
+  // Level 2: Hacker Bunker
+  { widthUnits: 2.1, parts: [
+    { type: 'block', x: -0.45, width: 0.9, height: 1.5, bottom: 0 },
+    { type: 'block', x: 0, width: 2.1, height: 0.6, bottom: 0 },
+    { type: 'dome', x: 0.5, radius: 0.45, bottom: 0.6 },
+    { type: 'antenna', x: -0.45, height: 0.8, bottom: 1.5 },
+  ] },
+  // Level 3: Neon Citadel
+  { widthUnits: 2.8, parts: [
+    { type: 'block', x: -0.95, width: 0.7, height: 1.6, bottom: 0, accent: true },
+    { type: 'block', x: 0.95, width: 0.7, height: 1.6, bottom: 0, accent: true },
+    { type: 'block', x: 0, width: 0.9, height: 2.6, bottom: 0 },
+    { type: 'block', x: 0, width: 2.8, height: 0.6, bottom: 0 },
+    { type: 'antenna', x: 0, height: 0.9, bottom: 2.6 },
+  ] },
+  // Level 4: Cyber Fortress
+  { widthUnits: 3.5, parts: [
+    { type: 'shield', radiusX: 2.3, radiusY: 3.9 },
+    { type: 'block', x: -1.5, width: 0.5, height: 1.4, bottom: 0 },
+    { type: 'block', x: 1.5, width: 0.5, height: 1.4, bottom: 0 },
+    { type: 'block', x: -0.95, width: 0.75, height: 2.3, bottom: 0, accent: true },
+    { type: 'block', x: 0.95, width: 0.75, height: 2.3, bottom: 0, accent: true },
+    { type: 'block', x: 0, width: 1.0, height: 3.4, bottom: 0 },
+    { type: 'block', x: 0, width: 3.5, height: 0.7, bottom: 0 },
+    { type: 'antenna', x: -0.95, height: 0.6, bottom: 2.3 },
+    { type: 'antenna', x: 0.95, height: 0.6, bottom: 2.3 },
+    { type: 'antenna', x: 0, height: 0.8, bottom: 3.4 },
+  ] },
+  // Level 5: Star Spire
+  { widthUnits: 4.2, parts: [
+    { type: 'beam', x: 0, bottom: 5.6 },
+    { type: 'shield', radiusX: 2.7, radiusY: 4.6 },
+    { type: 'block', x: -1.75, width: 0.55, height: 1.6, bottom: 0 },
+    { type: 'block', x: 1.75, width: 0.55, height: 1.6, bottom: 0 },
+    { type: 'block', x: -1.05, width: 0.8, height: 2.6, bottom: 0, accent: true },
+    { type: 'block', x: 1.05, width: 0.8, height: 2.6, bottom: 0, accent: true },
+    { type: 'block', x: 0, width: 1.1, height: 3.6, bottom: 0 },
+    { type: 'spire', x: 0, width: 1.1, height: 2.0, bottom: 3.6 },
+    { type: 'block', x: 0, width: 4.2, height: 0.7, bottom: 0 },
+    { type: 'antenna', x: -1.05, height: 0.7, bottom: 2.6 },
+    { type: 'antenna', x: 1.05, height: 0.7, bottom: 2.6 },
+    { type: 'ring', x: 0, radiusX: 1.5, radiusY: 0.32, bottom: 4.3 },
+  ] },
+];
+const TALLEST_BASE_HEIGHT_UNITS = 6.4;   // the Star Spire with its antenna tip, used to make sure it fits on screen
+
+// One base unit in pixels. Chosen so the biggest base still fits between the top of the scene and the ground.
+function getBaseUnitPixels(sceneRectangle, groundY) {
+  return Math.max(10, Math.min(sceneRectangle.width * 0.098, (groundY - sceneRectangle.y - 6) / TALLEST_BASE_HEIGHT_UNITS));
+}
+
+function drawSciFiBase(context, centerX, groundY, unitPixels, baseLevel, sceneTopY) {
+  const blueprint = BASE_BLUEPRINTS[clampNumber(baseLevel, 0, BASE_BLUEPRINTS.length - 1)];
+  const mainColor = '#2ff3e0';
+  const accentColor = '#ff3d9a';
+  context.save();
+  context.lineJoin = 'round';
+  blueprint.parts.forEach((part, partIndex) => {
+    const partCenterX = centerX + (part.x || 0) * unitPixels;
+    const partBottomY = groundY - (part.bottom || 0) * unitPixels;
+    if (part.type === 'block') {
+      const blockWidth = part.width * unitPixels;
+      const blockHeight = part.height * unitPixels;
+      const blockLeftX = partCenterX - blockWidth / 2;
+      const blockTopY = partBottomY - blockHeight;
+      const edgeColor = part.accent ? accentColor : mainColor;
+      context.fillStyle = '#060b18';
+      context.shadowColor = edgeColor;
+      context.shadowBlur = 10;
+      context.strokeStyle = edgeColor;
+      context.lineWidth = Math.max(1.5, unitPixels * 0.05);
+      context.fillRect(blockLeftX, blockTopY, blockWidth, blockHeight);
+      context.strokeRect(blockLeftX, blockTopY, blockWidth, blockHeight);
+      context.shadowBlur = 0;
+      // Windows: a grid of little lights. Some stay on, some flicker like busy computers.
+      const windowSize = Math.max(2, unitPixels * 0.11);
+      const windowStep = windowSize * 2.1;
+      const windowColumnCount = Math.floor((blockWidth - windowSize) / windowStep);
+      const windowRowCount = Math.floor((blockHeight - windowSize * 1.5) / windowStep);
+      const windowsStartX = partCenterX - ((windowColumnCount - 1) * windowStep) / 2 - windowSize / 2;
+      for (let windowRow = 0; windowRow < windowRowCount; windowRow++) {
+        for (let windowColumn = 0; windowColumn < windowColumnCount; windowColumn++) {
+          const windowRoll = hashToUnitNumber(partIndex * 977 + windowRow * 131 + windowColumn * 17 + baseLevel * 7);
+          if (windowRoll > 0.62) continue;
+          const isFlickering = windowRoll < 0.2;
+          const windowBrightness = isFlickering ? 0.35 + 0.65 * Math.abs(Math.sin(animationClockSeconds * (2 + windowRoll * 20) + windowRoll * 40)) : 0.85;
+          context.globalAlpha = windowBrightness;
+          context.fillStyle = windowRoll < 0.3 ? '#39ff7a' : windowRoll < 0.5 ? edgeColor : '#ffc94d';
+          context.fillRect(windowsStartX + windowColumn * windowStep, blockTopY + windowSize + windowRow * windowStep, windowSize, windowSize);
+        }
+      }
+      context.globalAlpha = 1;
+    } else if (part.type === 'dome') {
+      const domeRadius = part.radius * unitPixels;
+      const domeGlow = context.createRadialGradient(partCenterX, partBottomY, domeRadius * 0.1, partCenterX, partBottomY, domeRadius);
+      domeGlow.addColorStop(0, 'rgba(57, 255, 122, 0.55)');
+      domeGlow.addColorStop(1, 'rgba(47, 243, 224, 0.12)');
+      context.fillStyle = domeGlow;
+      context.strokeStyle = mainColor;
+      context.lineWidth = Math.max(1.5, unitPixels * 0.05);
+      context.beginPath();
+      context.arc(partCenterX, partBottomY, domeRadius, Math.PI, 0);
+      context.closePath();
+      context.fill();
+      context.stroke();
+    } else if (part.type === 'antenna') {
+      const antennaTopY = partBottomY - part.height * unitPixels;
+      context.strokeStyle = mainColor;
+      context.lineWidth = Math.max(1.5, unitPixels * 0.04);
+      context.beginPath();
+      context.moveTo(partCenterX, partBottomY);
+      context.lineTo(partCenterX, antennaTopY);
+      context.stroke();
+      const blinkIsOn = Math.sin(animationClockSeconds * 4 + partIndex * 2) > 0;
+      context.fillStyle = blinkIsOn ? '#ff5a5a' : '#5a1a2a';
+      context.shadowColor = '#ff5a5a';
+      context.shadowBlur = blinkIsOn ? 10 : 0;
+      context.beginPath();
+      context.arc(partCenterX, antennaTopY, Math.max(2, unitPixels * 0.08), 0, Math.PI * 2);
+      context.fill();
+      context.shadowBlur = 0;
+    } else if (part.type === 'spire') {
+      const spireHalfWidth = (part.width * unitPixels) / 2;
+      context.fillStyle = '#0b0a20';
+      context.strokeStyle = '#ffc94d';
+      context.shadowColor = '#ffc94d';
+      context.shadowBlur = 12;
+      context.lineWidth = Math.max(1.5, unitPixels * 0.05);
+      context.beginPath();
+      context.moveTo(partCenterX - spireHalfWidth, partBottomY);
+      context.lineTo(partCenterX, partBottomY - part.height * unitPixels);
+      context.lineTo(partCenterX + spireHalfWidth, partBottomY);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.shadowBlur = 0;
+    } else if (part.type === 'ring') {
+      // A ring of light that spins around the spire.
+      context.strokeStyle = '#ffc94d';
+      context.shadowColor = '#ffc94d';
+      context.shadowBlur = 10;
+      context.lineWidth = Math.max(2, unitPixels * 0.07);
+      context.setLineDash([unitPixels * 0.35, unitPixels * 0.2]);
+      context.lineDashOffset = -animationClockSeconds * unitPixels * 0.9;
+      context.beginPath();
+      context.ellipse(partCenterX, partBottomY, part.radiusX * unitPixels, part.radiusY * unitPixels, 0, 0, Math.PI * 2);
+      context.stroke();
+      context.setLineDash([]);
+      context.lineDashOffset = 0;
+      context.shadowBlur = 0;
+    } else if (part.type === 'beam') {
+      // A beacon shooting straight up into the code rain.
+      const beamHalfWidth = unitPixels * (0.1 + 0.03 * Math.sin(animationClockSeconds * 9));
+      const beamGradient = context.createLinearGradient(0, partBottomY, 0, sceneTopY);
+      beamGradient.addColorStop(0, 'rgba(255, 201, 77, 0.9)');
+      beamGradient.addColorStop(1, 'rgba(255, 201, 77, 0)');
+      context.fillStyle = beamGradient;
+      context.fillRect(partCenterX - beamHalfWidth, sceneTopY, beamHalfWidth * 2, partBottomY - sceneTopY);
+    } else if (part.type === 'shield') {
+      // A see-through energy dome over the whole base.
+      context.fillStyle = 'rgba(47, 243, 224, ' + (0.05 + 0.02 * Math.sin(animationClockSeconds * 2)).toFixed(3) + ')';
+      context.strokeStyle = 'rgba(47, 243, 224, 0.45)';
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.ellipse(centerX, groundY, part.radiusX * unitPixels, part.radiusY * unitPixels, 0, Math.PI, 0);
+      context.closePath();
+      context.fill();
+      context.stroke();
+    }
+  });
+  // The front door glows on every base, even the crate.
+  const doorWidth = unitPixels * 0.24;
+  const doorHeight = unitPixels * 0.34;
+  context.fillStyle = '#39ff7a';
+  context.shadowColor = '#39ff7a';
+  context.shadowBlur = 8;
+  context.fillRect(centerX - doorWidth / 2, groundY - doorHeight, doorWidth, doorHeight);
+  context.restore();
+}
+
+function getBasePowerTotal() {
+  return UPGRADE_LIST.reduce((runningTotal, upgrade) => runningTotal + (upgrade.powerPerLevel || 0) * getUpgradeLevel(upgrade.id), 0);
+}
+
 function drawHideoutScene(deltaSeconds) {
   const context = drawingContext;
   const scene = hideoutSceneRectangle;
   const horizonY = scene.y + scene.height * 0.5;
   const groundHeight = scene.y + scene.height - horizonY;
   const sceneCenterX = scene.x + scene.width / 2;
+  const skyHeight = horizonY - scene.y;
 
   context.save();
   context.beginPath();
   context.rect(scene.x, scene.y, scene.width, scene.height);
   context.clip();
 
-  // Sky: deep space at the top fading to a hot pink sunset that never quite ends.
+  // Sky: the inside of the network. Almost black, with a green glow at the horizon.
   const skyGradient = context.createLinearGradient(0, scene.y, 0, horizonY);
-  skyGradient.addColorStop(0, '#070314');
-  skyGradient.addColorStop(0.55, '#2a0f55');
-  skyGradient.addColorStop(0.88, '#b3246f');
-  skyGradient.addColorStop(1, '#ff7a59');
+  skyGradient.addColorStop(0, '#000402');
+  skyGradient.addColorStop(0.7, '#01140b');
+  skyGradient.addColorStop(1, '#04351d');
   context.fillStyle = skyGradient;
-  context.fillRect(scene.x, scene.y, scene.width, horizonY - scene.y);
+  context.fillRect(scene.x, scene.y, scene.width, skyHeight);
 
-  for (const star of skyStars) {
-    const twinkleAmount = 0.45 + 0.55 * Math.sin(animationClockSeconds * 1.7 + star.twinkleOffset);
-    context.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.6 * twinkleAmount).toFixed(2) + ')';
-    context.fillRect(scene.x + star.x * scene.width, scene.y + star.y * (horizonY - scene.y) * 0.8, star.size, star.size);
+  // Code rain: columns of symbols falling down the sky. The bright one at the bottom of each column is the "head".
+  const glyphSize = clampNumber(scene.width / 34, 11, 17);
+  const rainColumnCount = Math.ceil(scene.width / (glyphSize * 1.1));
+  const rainRowCount = Math.ceil(skyHeight / glyphSize);
+  context.font = '700 ' + glyphSize + 'px "Courier New", monospace';
+  context.textAlign = 'center';
+  context.textBaseline = 'top';
+  for (let columnIndex = 0; columnIndex < rainColumnCount; columnIndex++) {
+    const fallSpeedRowsPerSecond = 3 + hashToUnitNumber(columnIndex) * 8;
+    const tailLength = 5 + Math.floor(hashToUnitNumber(columnIndex + 500) * 10);
+    const headRow = Math.floor((animationClockSeconds * fallSpeedRowsPerSecond + hashToUnitNumber(columnIndex + 900) * 60) % (rainRowCount + tailLength));
+    const columnX = scene.x + (columnIndex + 0.5) * glyphSize * 1.1;
+    for (let tailIndex = 0; tailIndex < tailLength; tailIndex++) {
+      const rowIndex = headRow - tailIndex;
+      if (rowIndex < 0 || rowIndex >= rainRowCount) continue;
+      // The symbol in each spot changes a few times a second, like scrolling data.
+      const glyphRoll = hashToUnitNumber(columnIndex * 31 + rowIndex * 17 + Math.floor(animationClockSeconds * 3 + columnIndex));
+      const glyph = CODE_RAIN_GLYPHS[Math.floor(glyphRoll * CODE_RAIN_GLYPHS.length)];
+      context.fillStyle = tailIndex === 0 ? '#d9ffe6' : CODE_RAIN_TAIL_COLORS[Math.max(0, 7 - Math.floor((tailIndex / tailLength) * 8))];
+      context.fillText(glyph, columnX, scene.y + rowIndex * glyphSize);
+    }
   }
 
-  // A ringed planet hangs over LA now. A lot changes in 1000 thousand years.
-  const planetRadius = Math.min(scene.width * 0.15, (horizonY - scene.y) * 0.3);
-  const planetX = scene.x + scene.width * 0.76;
-  const planetY = scene.y + (horizonY - scene.y) * 0.34;
-  const planetGradient = context.createRadialGradient(planetX - planetRadius * 0.4, planetY - planetRadius * 0.4, planetRadius * 0.1, planetX, planetY, planetRadius);
-  planetGradient.addColorStop(0, '#ffd9a0');
-  planetGradient.addColorStop(0.6, '#ff6fa8');
-  planetGradient.addColorStop(1, '#7b2a8f');
-  context.fillStyle = planetGradient;
+  // A wireframe planet hangs over the grid. Its lines slowly turn.
+  const planetRadius = Math.min(scene.width * 0.14, skyHeight * 0.28);
+  const planetX = scene.x + scene.width * 0.78;
+  const planetY = scene.y + skyHeight * 0.34;
+  context.fillStyle = 'rgba(0, 10, 5, 0.85)';
   context.beginPath();
   context.arc(planetX, planetY, planetRadius, 0, Math.PI * 2);
   context.fill();
-  context.strokeStyle = 'rgba(255, 233, 184, 0.75)';
-  context.lineWidth = Math.max(2, planetRadius * 0.09);
-  context.beginPath();
-  context.ellipse(planetX, planetY, planetRadius * 1.75, planetRadius * 0.38, -0.35, 0, Math.PI * 2);
+  context.strokeStyle = 'rgba(57, 255, 122, 0.7)';
+  context.lineWidth = 1.2;
   context.stroke();
-
-  // Flying cars zip between the towers.
-  for (const car of flyingCars) {
-    const travelFraction = (((car.offset + animationClockSeconds * car.speed) % 1) + 1) % 1;
-    const carX = scene.x + travelFraction * scene.width;
-    const carY = scene.y + (horizonY - scene.y) * (0.3 + car.lane);
-    const trailLength = 22 * Math.sign(car.speed);
-    const trailGradient = context.createLinearGradient(carX, 0, carX - trailLength, 0);
-    trailGradient.addColorStop(0, car.color);
-    trailGradient.addColorStop(1, 'rgba(0,0,0,0)');
-    context.strokeStyle = trailGradient;
-    context.lineWidth = 2;
+  for (let lineIndex = 1; lineIndex <= 3; lineIndex++) {
+    context.strokeStyle = 'rgba(57, 255, 122, 0.4)';
     context.beginPath();
-    context.moveTo(carX, carY);
-    context.lineTo(carX - trailLength, carY);
+    context.ellipse(planetX, planetY, planetRadius, planetRadius * (lineIndex / 4), 0, 0, Math.PI * 2);
+    context.stroke();
+    const spinWidthFraction = Math.abs(Math.sin(animationClockSeconds * 0.3 + lineIndex * 1.05));
+    context.beginPath();
+    context.ellipse(planetX, planetY, planetRadius * spinWidthFraction, planetRadius, 0, 0, Math.PI * 2);
     context.stroke();
   }
 
-  // Skyline silhouettes with lit windows. Some towers are ruins from the old city.
-  for (const building of skylineBuildings) {
-    const buildingX = scene.x + building.x * scene.width;
-    const buildingWidth = building.width * scene.width;
-    const buildingHeight = building.height * (horizonY - scene.y) * 0.85;
-    const buildingTop = horizonY - buildingHeight;
-    context.fillStyle = '#12072b';
+  // Data towers on the horizon: dark blocks with glowing outlines and scan lines instead of windows.
+  for (const tower of dataTowers) {
+    const towerX = scene.x + tower.x * scene.width;
+    const towerWidth = tower.width * scene.width;
+    const towerHeight = tower.height * skyHeight * 0.85;
+    const towerTopY = horizonY - towerHeight;
+    context.fillStyle = '#000d07';
+    context.fillRect(towerX, towerTopY, towerWidth, towerHeight);
+    context.strokeStyle = 'rgba(57, 255, 122, 0.55)';
+    context.lineWidth = 1;
+    context.strokeRect(towerX + 0.5, towerTopY + 0.5, towerWidth - 1, towerHeight);
+    context.strokeStyle = 'rgba(57, 255, 122, 0.16)';
     context.beginPath();
-    if (building.isRuined) {
-      context.moveTo(buildingX, horizonY);
-      context.lineTo(buildingX, buildingTop + buildingHeight * 0.18);
-      context.lineTo(buildingX + buildingWidth * 0.35, buildingTop);
-      context.lineTo(buildingX + buildingWidth * 0.6, buildingTop + buildingHeight * 0.12);
-      context.lineTo(buildingX + buildingWidth, buildingTop + buildingHeight * 0.05);
-      context.lineTo(buildingX + buildingWidth, horizonY);
-    } else {
-      context.rect(buildingX, buildingTop, buildingWidth, buildingHeight);
+    for (let scanLineY = towerTopY + 6; scanLineY < horizonY - 2; scanLineY += 7) { context.moveTo(towerX + 2, scanLineY); context.lineTo(towerX + towerWidth - 2, scanLineY); }
+    context.stroke();
+    // One bright "data packet" slides up and down each tower.
+    const packetY = towerTopY + (0.5 + 0.5 * Math.sin(animationClockSeconds * 0.8 + tower.blinkOffset)) * (towerHeight - 4);
+    context.fillStyle = 'rgba(57, 255, 122, 0.9)';
+    context.fillRect(towerX + 2, packetY, towerWidth - 4, 2);
+    if (tower.hasAntenna) {
+      context.fillStyle = 'rgba(57, 255, 122, 0.55)';
+      context.fillRect(towerX + towerWidth / 2 - 0.5, towerTopY - towerHeight * 0.16, 1, towerHeight * 0.16);
     }
-    context.fill();
-    if (building.hasAntenna && !building.isRuined) {
-      context.fillRect(buildingX + buildingWidth / 2 - 1, buildingTop - buildingHeight * 0.18, 2, buildingHeight * 0.18);
-      const blinkOn = Math.sin(animationClockSeconds * 3 + building.windowSeed) > 0;
-      context.fillStyle = blinkOn ? '#ff5a5a' : '#5a1a2a';
-      context.fillRect(buildingX + buildingWidth / 2 - 2, buildingTop - buildingHeight * 0.18 - 3, 4, 4);
-    }
-    const windowRandom = createSeededRandom(building.windowSeed);
-    const windowSize = Math.max(2, buildingWidth * 0.14);
-    for (let windowY = buildingTop + buildingHeight * 0.22; windowY < horizonY - windowSize * 2; windowY += windowSize * 2.4) {
-      for (let windowX = buildingX + windowSize; windowX < buildingX + buildingWidth - windowSize; windowX += windowSize * 2.2) {
-        const windowRoll = windowRandom();
-        if (windowRoll > 0.45) continue;
-        context.fillStyle = windowRoll < 0.15 ? '#2ff3e0' : windowRoll < 0.3 ? '#ff3d9a' : '#ffc94d';
-        context.globalAlpha = 0.75;
-        context.fillRect(windowX, windowY, windowSize, windowSize);
-      }
-    }
-    context.globalAlpha = 1;
   }
 
-  // The parking lot.
+  // The floor: a black grid that stretches to the horizon.
   const groundGradient = context.createLinearGradient(0, horizonY, 0, scene.y + scene.height);
-  groundGradient.addColorStop(0, '#3a1d52');
-  groundGradient.addColorStop(0.25, '#231a3a');
-  groundGradient.addColorStop(1, '#14101f');
+  groundGradient.addColorStop(0, '#03301a');
+  groundGradient.addColorStop(0.2, '#011109');
+  groundGradient.addColorStop(1, '#000302');
   context.fillStyle = groundGradient;
   context.fillRect(scene.x, horizonY, scene.width, groundHeight);
 
-  // Painted parking lines fan out toward the viewer. Narrow at the back, wide at the front.
-  context.strokeStyle = 'rgba(255, 201, 77, 0.42)';
-  context.lineWidth = Math.max(2, scene.width * 0.006);
-  const backLineY = horizonY + groundHeight * 0.1;
-  for (let lineIndex = -6; lineIndex <= 6; lineIndex++) {
+  // Grid lines fan out toward the viewer (these used to be the parking lines), and cross lines roll forward forever.
+  context.strokeStyle = 'rgba(57, 255, 122, 0.4)';
+  context.lineWidth = Math.max(1, scene.width * 0.003);
+  for (let lineIndex = -9; lineIndex <= 9; lineIndex++) {
     context.beginPath();
-    context.moveTo(sceneCenterX + lineIndex * scene.width * 0.085, backLineY);
+    context.moveTo(sceneCenterX + lineIndex * scene.width * 0.06, horizonY);
     context.lineTo(sceneCenterX + lineIndex * scene.width * 0.21, scene.y + scene.height);
     context.stroke();
   }
+  const crossLineCount = 9;
+  for (let crossLineIndex = 0; crossLineIndex < crossLineCount; crossLineIndex++) {
+    const travelFraction = ((crossLineIndex + animationClockSeconds * 0.35) % crossLineCount) / crossLineCount;
+    const crossLineY = horizonY + groundHeight * travelFraction * travelFraction;   // squared, so lines bunch up near the horizon
+    context.strokeStyle = 'rgba(57, 255, 122, ' + (0.12 + 0.45 * travelFraction).toFixed(2) + ')';
+    context.beginPath();
+    context.moveTo(scene.x, crossLineY);
+    context.lineTo(scene.x + scene.width, crossLineY);
+    context.stroke();
+  }
+  context.strokeStyle = 'rgba(57, 255, 122, 0.9)';
   context.beginPath();
-  context.moveTo(scene.x, backLineY);
-  context.lineTo(scene.x + scene.width, backLineY);
+  context.moveTo(scene.x, horizonY);
+  context.lineTo(scene.x + scene.width, horizonY);
   context.stroke();
 
-  // Neon glow puddle under the hideout so the middle of the lot feels like home base.
-  const glowGradient = context.createRadialGradient(sceneCenterX, horizonY + groundHeight * 0.5, 4, sceneCenterX, horizonY + groundHeight * 0.5, scene.width * 0.42);
-  glowGradient.addColorStop(0, 'rgba(47, 243, 224, 0.22)');
+  // Where the base sits, and how big one "base unit" is on this screen.
+  const hideoutUpgrade = getUpgradeById('hideout');
+  const hideoutPosition = getLotItemScreenPosition(hideoutUpgrade, scene);
+  const baseLevel = getUpgradeLevel('hideout');
+  const baseUnitPixels = getBaseUnitPixels(scene, hideoutPosition.y);
+  const baseWidthPixels = BASE_BLUEPRINTS[baseLevel].widthUnits * baseUnitPixels;
+
+  // Glow puddle under the base so the middle of the grid feels like home.
+  const glowGradient = context.createRadialGradient(hideoutPosition.x, hideoutPosition.y, 4, hideoutPosition.x, hideoutPosition.y, baseWidthPixels * 0.9 + scene.width * 0.12);
+  glowGradient.addColorStop(0, 'rgba(47, 243, 224, 0.28)');
   glowGradient.addColorStop(1, 'rgba(47, 243, 224, 0)');
   context.fillStyle = glowGradient;
   context.fillRect(scene.x, horizonY, scene.width, groundHeight);
 
-  // The lot sign.
+  // The lot sign. Still LOT 404, still in LA, just digital now.
   const signPoleX = scene.x + scene.width * 0.07;
   const signTopY = horizonY - groundHeight * 0.32;
   const signSize = clampNumber(scene.width * 0.075, 26, 50);
-  context.fillStyle = '#0d0620';
-  context.fillRect(signPoleX - 2, signTopY, 4, groundHeight * 0.52);
-  context.fillStyle = '#12072b';
-  context.strokeStyle = '#2ff3e0';
+  context.fillStyle = '#04351d';
+  context.fillRect(signPoleX - 1.5, signTopY, 3, groundHeight * 0.52);
+  context.fillStyle = '#000d07';
+  context.strokeStyle = '#39ff7a';
   context.lineWidth = 2;
-  context.shadowColor = '#2ff3e0';
+  context.shadowColor = '#39ff7a';
   context.shadowBlur = 10 + 4 * Math.sin(animationClockSeconds * 5);
   context.fillRect(signPoleX - signSize / 2, signTopY - signSize, signSize, signSize);
   context.strokeRect(signPoleX - signSize / 2, signTopY - signSize, signSize, signSize);
   context.shadowBlur = 0;
-  context.fillStyle = '#2ff3e0';
+  context.fillStyle = '#39ff7a';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.font = '700 ' + (signSize * 0.5) + 'px "Bungee", "Arial Black", sans-serif';
@@ -816,27 +1164,59 @@ function drawHideoutScene(deltaSeconds) {
   context.font = '700 ' + (signSize * 0.17) + 'px "Chakra Petch", sans-serif';
   context.fillText('LOT 404', signPoleX, signTopY - signSize * 0.2);
 
+  // Power cables: everything that is bought plugs into the base. Pulses of energy run along each cable.
+  for (const upgrade of UPGRADE_LIST) {
+    if (upgrade.id === 'hideout' || upgrade.id === 'dog' || getUpgradeLevel(upgrade.id) === 0) continue;
+    const pluggedItemPosition = getLotItemScreenPosition(upgrade, scene);
+    const cableColor = upgrade.group === 'BASE MODULES' ? '#ffc94d' : upgrade.id === 'rocket' ? '#ff3d9a' : '#2ff3e0';
+    context.beginPath();
+    context.moveTo(hideoutPosition.x, hideoutPosition.y);
+    context.lineTo(pluggedItemPosition.x, pluggedItemPosition.y);
+    context.globalAlpha = 0.3;
+    context.strokeStyle = cableColor;
+    context.lineWidth = 3;
+    context.stroke();
+    context.globalAlpha = 0.95;
+    context.lineWidth = 2;
+    context.setLineDash([5, 22]);
+    context.lineDashOffset = -animationClockSeconds * 45;
+    context.stroke();
+    context.setLineDash([]);
+    context.lineDashOffset = 0;
+    context.globalAlpha = 1;
+    // The socket where the cable plugs in.
+    context.fillStyle = '#000d07';
+    context.strokeStyle = cableColor;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.ellipse(pluggedItemPosition.x, pluggedItemPosition.y, pluggedItemPosition.emojiSize * 0.42, pluggedItemPosition.emojiSize * 0.12, 0, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+  }
+
   // Everything bought so far, drawn back to front so near things overlap far things.
   const upgradesBackToFront = UPGRADE_LIST.slice().sort((firstUpgrade, secondUpgrade) => firstUpgrade.lot.depth - secondUpgrade.lot.depth);
   context.textAlign = 'center';
   context.textBaseline = 'alphabetic';
   for (const upgrade of upgradesBackToFront) {
+    if (upgrade.id === 'hideout') {
+      drawSciFiBase(context, hideoutPosition.x, hideoutPosition.y, baseUnitPixels, baseLevel, scene.y);
+      context.textAlign = 'center';
+      context.textBaseline = 'alphabetic';
+      continue;
+    }
     const emojiToDraw = getCurrentEmojiOfUpgrade(upgrade);
     if (!emojiToDraw) continue;
     const itemPosition = getLotItemScreenPosition(upgrade, scene);
     let itemX = itemPosition.x;
     let facingDirection = 1;
     if (upgrade.id === 'dog') {
-      // Byte the Robo-Dog patrols back and forth along the front of the lot.
+      // Byte the Robo-Dog patrols back and forth along the front of the grid.
       const patrolPhase = animationClockSeconds * 0.35;
       itemX = sceneCenterX + Math.sin(patrolPhase) * scene.width * 0.3;
       facingDirection = Math.cos(patrolPhase) > 0 ? -1 : 1;   // the dog emoji faces left, so flip it when walking right
     }
-    const bobOffset = upgrade.id === 'rocket' || upgrade.id === 'hideout' ? 0 : Math.sin(animationClockSeconds * 2 + upgrade.lot.x * 5) * itemPosition.emojiSize * 0.03;
-    context.fillStyle = 'rgba(0, 0, 0, 0.4)';
-    context.beginPath();
-    context.ellipse(itemX, itemPosition.y, itemPosition.emojiSize * 0.5, itemPosition.emojiSize * 0.13, 0, 0, Math.PI * 2);
-    context.fill();
+    const bobOffset = upgrade.id === 'rocket' ? 0 : Math.sin(animationClockSeconds * 2 + upgrade.lot.x * 5) * itemPosition.emojiSize * 0.03;
     context.save();
     context.translate(itemX, itemPosition.y + bobOffset);
     context.scale(facingDirection, 1);
@@ -845,17 +1225,16 @@ function drawHideoutScene(deltaSeconds) {
     context.fillText(emojiToDraw, 0, 0);
     context.restore();
     const ownedLevel = getUpgradeLevel(upgrade.id);
-    if (upgrade.id !== 'hideout' && upgrade.id !== 'dog' && upgrade.levels.length > 1 && ownedLevel > 1) {
+    if (upgrade.id !== 'dog' && upgrade.levels.length > 1 && ownedLevel > 1) {
       context.font = '700 ' + Math.max(9, itemPosition.emojiSize * 0.26) + 'px "Chakra Petch", sans-serif';
       context.fillStyle = '#2ff3e0';
       context.fillText('LV ' + ownedLevel, itemX, itemPosition.y + itemPosition.emojiSize * 0.36);
     }
   }
 
-  // Your ship, parked next to the hideout with the engine idling.
-  const hideoutPosition = getLotItemScreenPosition(getUpgradeById('hideout'), scene);
-  const parkedShipSize = hideoutPosition.emojiSize * 0.2;
-  drawPlayerShip(context, hideoutPosition.x + hideoutPosition.emojiSize * 0.78, hideoutPosition.y - parkedShipSize * 1.4 + Math.sin(animationClockSeconds * 2.4) * 3, parkedShipSize, -Math.PI / 2, 0.3 + 0.2 * Math.sin(animationClockSeconds * 20));
+  // Your ship, hovering on the landing spot in front of the base door with the engine idling. It shows the style picked on the SHIP tab.
+  const parkedShipSize = clampNumber(baseUnitPixels * 0.34, 9, 22);
+  drawPlayerShip(context, hideoutPosition.x, hideoutPosition.y + groundHeight * 0.13 + Math.sin(animationClockSeconds * 2.4) * 3, parkedShipSize, -Math.PI / 2, 0.3 + 0.2 * Math.sin(animationClockSeconds * 20));
 
   // Purchase sparkles.
   for (const sparkle of hideoutSparkles) {
@@ -887,28 +1266,31 @@ function burstSparklesAt(centerX, centerY, sparkleCount) {
 
 /* ----- 4b. The menu panel: bank list and build shop ----- */
 
-let activePanelTabName = 'banks';   // 'banks' | 'build'
+let activePanelTabName = 'banks';   // 'banks' | 'build' | 'ship'
 
 function refreshHideoutScreen() {
   document.getElementById('moneyText').textContent = formatMoney(saveData.money);
   const hideoutOwnerText = saveData.hackerName ? saveData.hackerName + "'s " : '';
-  document.getElementById('hideoutNameText').textContent = (hideoutOwnerText + getHideoutLevelName(getUpgradeLevel('hideout'))).toUpperCase();
+  document.getElementById('hideoutNameText').textContent = (hideoutOwnerText + getHideoutLevelName(getUpgradeLevel('hideout'))).toUpperCase() + '  ·  POWER ' + getBasePowerTotal();
   document.getElementById('soundButton').textContent = saveData.soundMuted ? '🔇' : '🔊';
   document.getElementById('tabBanks').setAttribute('aria-selected', String(activePanelTabName === 'banks'));
   document.getElementById('tabBuild').setAttribute('aria-selected', String(activePanelTabName === 'build'));
+  document.getElementById('tabShip').setAttribute('aria-selected', String(activePanelTabName === 'ship'));
 
   const panelListElement = document.getElementById('panelList');
   const previousScrollTop = panelListElement.scrollTop;   // keep the list from jumping to the top after every purchase
   panelListElement.replaceChildren();
-  if (activePanelTabName === 'banks') renderBankCards(panelListElement); else renderBuildCards(panelListElement);
+  if (activePanelTabName === 'banks') renderBankCards(panelListElement);
+  else if (activePanelTabName === 'ship') renderShipCards(panelListElement);
+  else renderBuildCards(panelListElement);
   panelListElement.scrollTop = previousScrollTop;
 }
 
 function renderBankCards(panelListElement) {
   const hideoutLevel = getUpgradeLevel('hideout');
-  panelListElement.appendChild(createElementWithText('div', 'list-heading', 'STARS  ' + getTotalStarCount() + ' / ' + BANK_LIST.length * STAR_LIST.length));
+  panelListElement.appendChild(createElementWithText('div', 'list-heading', 'STARS  ' + getTotalStarCount() + ' / ' + BANK_LIST.length * STAR_LIST.length + (getNextStarReward() ? '  ·  NEXT REWARD AT ' + getNextStarReward().starsNeeded : '  ·  ALL REWARDS UNLOCKED')));
   BANK_LIST.forEach((bank, bankIndex) => {
-    const isUnlocked = hideoutLevel >= bank.requiredHideoutLevel;
+    const isUnlocked = isBankUnlocked(bank);
     const cardElement = createElementWithText('div', 'card' + (isUnlocked ? '' : ' is-locked'));
     cardElement.appendChild(createElementWithText('div', 'card-emoji', isUnlocked ? bank.emoji : '🔒'));
     const bodyElement = createElementWithText('div', 'card-body');
@@ -926,7 +1308,7 @@ function renderBankCards(panelListElement) {
       STAR_LIST.forEach((star) => starsElement.appendChild(createElementWithText('span', savedStarsForBank[star.id] ? 'is-earned' : '', '★')));
       bodyElement.appendChild(starsElement);
     } else {
-      bodyElement.appendChild(createElementWithText('div', 'card-detail', 'Build the ' + getHideoutLevelName(bank.requiredHideoutLevel) + ' to unlock'));
+      bodyElement.appendChild(createElementWithText('div', 'card-detail', hideoutLevel < bank.requiredHideoutLevel ? 'Build the ' + getHideoutLevelName(bank.requiredHideoutLevel) + ' to unlock' : 'Secret bank. Earn ' + bank.requiredStarCount + ' stars to unlock'));
     }
     cardElement.appendChild(bodyElement);
     const hackButton = createElementWithText('button', 'card-action is-hack', isUnlocked ? 'HACK!' : 'LOCKED');
@@ -973,6 +1355,71 @@ function renderBuildCards(panelListElement) {
     buyButton.addEventListener('click', () => buyNextLevelOfUpgrade(upgrade));
     cardElement.appendChild(buyButton);
     panelListElement.appendChild(cardElement);
+  }
+}
+
+/* ----- 4c. The SHIP tab: star rewards and the ship customizer ----- */
+
+function getNextStarReward() { return STAR_REWARD_LIST.find((starReward) => getTotalStarCount() < starReward.starsNeeded) || null; }
+
+function renderShipCards(panelListElement) {
+  const totalStarCount = getTotalStarCount();
+  panelListElement.appendChild(createElementWithText('div', 'list-heading', 'STAR REWARDS  (YOU HAVE ' + totalStarCount + ' ★)'));
+  for (const starReward of STAR_REWARD_LIST) {
+    const isRewardUnlocked = totalStarCount >= starReward.starsNeeded;
+    const cardElement = createElementWithText('div', 'card' + (isRewardUnlocked ? '' : ' is-locked'));
+    cardElement.appendChild(createElementWithText('div', 'card-emoji', starReward.emoji));
+    const bodyElement = createElementWithText('div', 'card-body');
+    bodyElement.appendChild(createElementWithText('div', 'card-name', starReward.name));
+    bodyElement.appendChild(createElementWithText('div', 'card-detail', starReward.description));
+    cardElement.appendChild(bodyElement);
+    cardElement.appendChild(createElementWithText('div', 'reward-tag' + (isRewardUnlocked ? ' is-unlocked' : ''), isRewardUnlocked ? 'UNLOCKED' : starReward.starsNeeded + ' ★'));
+    panelListElement.appendChild(cardElement);
+  }
+
+  const currentStyle = getCurrentShipStyle();
+  const styleSections = [
+    { headingText: 'SHIP COLOR', choiceList: SHIP_COLOR_LIST, saveKey: 'colorId', styleKey: 'color' },
+    { headingText: 'ENGINE TRAIL', choiceList: SHIP_TRAIL_LIST, saveKey: 'trailId', styleKey: 'trail' },
+    { headingText: 'SHIP SHAPE', choiceList: SHIP_SHAPE_LIST, saveKey: 'shapeId', styleKey: 'shape' },
+  ];
+  for (const styleSection of styleSections) {
+    panelListElement.appendChild(createElementWithText('div', 'list-heading', styleSection.headingText));
+    for (const styleChoice of styleSection.choiceList) {
+      const isChoiceUnlocked = isShipStyleChoiceUnlocked(styleChoice);
+      const isChoiceSelected = currentStyle[styleSection.styleKey].id === styleChoice.id;
+      const cardElement = createElementWithText('div', 'card' + (isChoiceUnlocked ? '' : ' is-locked'));
+
+      // A little picture of the ship with this one choice swapped in, so the player sees it before picking.
+      const previewCanvas = document.createElement('canvas');
+      previewCanvas.className = 'ship-preview';
+      previewCanvas.width = 88;
+      previewCanvas.height = 88;
+      const previewStyle = Object.assign({}, currentStyle, { [styleSection.styleKey]: styleChoice });
+      drawPlayerShip(previewCanvas.getContext('2d'), 44, 38, 22, -Math.PI / 2, 0.55, previewStyle);
+      cardElement.appendChild(previewCanvas);
+
+      const bodyElement = createElementWithText('div', 'card-body');
+      bodyElement.appendChild(createElementWithText('div', 'card-name', styleChoice.name));
+      if (!isChoiceUnlocked) {
+        const neededStarReward = STAR_REWARD_LIST.find((starReward) => starReward.id === styleChoice.requiredStarReward);
+        bodyElement.appendChild(createElementWithText('div', 'card-detail', 'Earn ' + (neededStarReward ? neededStarReward.starsNeeded : '?') + ' stars to unlock'));
+      }
+      cardElement.appendChild(bodyElement);
+
+      const pickButton = createElementWithText('button', 'card-action', isChoiceSelected ? 'FLYING' : isChoiceUnlocked ? 'PICK' : 'LOCKED');
+      pickButton.type = 'button';
+      pickButton.disabled = isChoiceSelected || !isChoiceUnlocked;
+      pickButton.addEventListener('click', () => {
+        saveData.shipStyle[styleSection.saveKey] = styleChoice.id;
+        debugLog('Ship style changed:', styleSection.saveKey, '=', styleChoice.id);
+        writeSaveData();
+        soundEffects.buy();
+        refreshHideoutScreen();
+      });
+      cardElement.appendChild(pickButton);
+      panelListElement.appendChild(cardElement);
+    }
   }
 }
 
@@ -1064,6 +1511,7 @@ function startHackRun(bank) {
   const gimmickId = bank.gimmick || 'none';
   // Nothing should be placed inside the black hole, because nobody could ever pick it up.
   const centerKeepOutRadiusUnits = gimmickId === 'gravityWell' ? 2.0 : 0;
+  const walls = buildWallsForBank(bank, worldWidthUnits, worldHeightUnits, playerStartX, playerStartY);
 
   // Scatter coins: not on top of the start point, and not stacked on each other.
   const coins = [];
@@ -1074,6 +1522,7 @@ function startHackRun(bank) {
     const candidateY = randomBetween(1, worldHeightUnits - 1);
     if (distanceBetween(candidateX, candidateY, playerStartX, playerStartY) < 2.4) continue;
     if (distanceBetween(candidateX, candidateY, worldCenterX, worldCenterY) < centerKeepOutRadiusUnits) continue;
+    if (isPointInsideAnyWall(walls, candidateX, candidateY, 0.55)) continue;
     if (coins.some((coin) => distanceBetween(candidateX, candidateY, coin.x, coin.y) < 1.5)) continue;
     const isGem = coins.length < GEMS_PER_BANK;
     coins.push({ x: candidateX, y: candidateY, isGem: isGem, value: isGem ? bank.coinValue * GEM_VALUE_MULTIPLIER : bank.coinValue, isCollected: false, wobbleOffset: Math.random() * 6.28 });
@@ -1086,6 +1535,7 @@ function startHackRun(bank) {
       const spawnX = randomBetween(wallMarginUnits, worldWidthUnits - wallMarginUnits);
       const spawnY = randomBetween(wallMarginUnits, worldHeightUnits - wallMarginUnits);
       if (distanceBetween(spawnX, spawnY, worldCenterX, worldCenterY) < centerKeepOutRadiusUnits) continue;
+      if (isPointInsideAnyWall(walls, spawnX, spawnY, wallMarginUnits)) continue;
       if (distanceBetween(spawnX, spawnY, playerStartX, playerStartY) > Math.min(6, worldHeightUnits * 0.45)) return { x: spawnX, y: spawnY };
     }
     return { x: worldWidthUnits / 2, y: 1.5 };
@@ -1138,28 +1588,30 @@ function startHackRun(bank) {
 
   // EMP is only useful where there are machines to switch off, so it only shows up in those banks.
   const hasMachines = lasers.length > 0 || turrets.length > 0;
-  const availablePowerUpIds = POWER_UP_LIST.map((powerUp) => powerUp.id).filter((powerUpId) => powerUpId !== 'emp' || hasMachines);
+  const availablePowerUpIds = POWER_UP_LIST.filter((powerUp) => !powerUp.requiredStarReward || hasStarReward(powerUp.requiredStarReward)).map((powerUp) => powerUp.id).filter((powerUpId) => powerUpId !== 'emp' || hasMachines);
 
   const isFirstEverHack = !saveData.hasSeenControlsHint;
   const gimmickInfo = GIMMICK_INFO[gimmickId] || null;
   hackRun = {
     bank: bank, worldWidthUnits: worldWidthUnits, worldHeightUnits: worldHeightUnits, gimmickId: gimmickId,
     player: { x: playerStartX, y: playerStartY, velocityX: 0, velocityY: 0, facingAngle: -Math.PI / 2, invulnerableSeconds: 0 },
-    coins: coins, bots: bots, turrets: turrets, bullets: [], lasers: lasers, gravityWell: gravityWell, bonusGems: [],
+    coins: coins, bots: bots, turrets: turrets, bullets: [], lasers: lasers, gravityWell: gravityWell, bonusGems: [], walls: walls,
     laserClockSeconds: 0,
     exit: { x: playerStartX, y: playerStartY, isOpen: false },
     powerUpOnFloor: null, secondsUntilNextPowerUp: FIRST_POWER_UP_APPEARS_AFTER_SECONDS, lastPowerUpId: '', availablePowerUpIds: availablePowerUpIds,
-    powerUpSecondsRemaining: { freeze: 0, speed: 0, double: 0, emp: 0 },
+    powerUpSecondsRemaining: Object.fromEntries(POWER_UP_LIST.map((powerUp) => [powerUp.id, 0])),
+    robotGuardBlocksRemaining: getRobotGuardBlockCount(),
     shieldsRemaining: getStartingShieldCount(), shieldsAtStart: getStartingShieldCount(), hitsTaken: 0,
     lootCollected: 0, baseLootCollected: 0, comboBonusLoot: 0, doubleMoneyBonusLoot: 0,
     coinsCollectedCount: 0, coinStreakCount: 0, bestComboCount: 0, secondsSinceLastCoin: 99,
-    traceElapsedSeconds: 0, traceLimitSeconds: getTraceSecondsForBank(bank),
+    traceElapsedSeconds: -getTraceHeadStartSeconds(), traceLimitSeconds: getTraceSecondsForBank(bank),   // below zero = the Hover Car head start
     playerSpeed: getPlayerSpeedUnitsPerSecond(), magnetRadius: getCoinMagnetRadiusUnits(),
     phase: 'countdown', countdownSecondsRemaining: isFirstEverHack ? 4.5 : gimmickInfo ? 3.4 : 2.2, lastCountdownNumberShown: 0,
     secondsSinceEnded: 0, outcome: null,
     particles: [], floatingTexts: [], screenShakeSeconds: 0, bannerText: '', bannerSecondsRemaining: 0,
   };
-  debugLog('Hack started:', bank.name, '| gimmick', gimmickId, '| world', worldWidthUnits.toFixed(1) + 'x' + worldHeightUnits.toFixed(1), '| coins', coins.length, '| bots', bots.length, '| turrets', turrets.length, '| lasers', lasers.length, '| shields', hackRun.shieldsRemaining, '| trace seconds', hackRun.traceLimitSeconds.toFixed(1), '| speed', hackRun.playerSpeed.toFixed(2), '| magnet', hackRun.magnetRadius, '| power-ups', availablePowerUpIds.join(','));
+  if (ownsUpgrade('rocket')) hackRun.powerUpSecondsRemaining.speed = ROCKET_LAUNCH_TURBO_SECONDS;   // the Getaway Rocket's launch boost
+  debugLog('Hack started:', bank.name, '| gimmick', gimmickId, '| world', worldWidthUnits.toFixed(1) + 'x' + worldHeightUnits.toFixed(1), '| coins', coins.length, '| bots', bots.length, '| turrets', turrets.length, '| lasers', lasers.length, '| shields', hackRun.shieldsRemaining, '| trace seconds', hackRun.traceLimitSeconds.toFixed(1), '| speed', hackRun.playerSpeed.toFixed(2), '| magnet', hackRun.magnetRadius, '| power-ups', availablePowerUpIds.join(','), '| walls', walls.length, '| robot guard blocks', hackRun.robotGuardBlocksRemaining, '| trace head start', getTraceHeadStartSeconds());
 
   const hintElement = document.getElementById('hackHint');
   hintElement.replaceChildren();
@@ -1216,6 +1668,63 @@ function showHackBanner(bannerText, bannerSeconds) {
   hackRun.bannerSecondsRemaining = bannerSeconds;
 }
 
+/* ----- Walls: solid blocks inside the vault ----- */
+
+// Turns a bank's wall layout into real rectangles for this screen shape: [{ x, y, width, height }] in vault units.
+function buildWallsForBank(bank, worldWidthUnits, worldHeightUnits, playerStartX, playerStartY) {
+  const wallLayout = WALL_LAYOUTS[bank.wallLayout || 'none'] || [];
+  const walls = [];
+  for (const wallBlock of wallLayout) {
+    const wall = {
+      x: wallBlock.centerXFraction * worldWidthUnits - wallBlock.widthUnits / 2, y: wallBlock.centerYFraction * worldHeightUnits - wallBlock.heightUnits / 2,
+      width: wallBlock.widthUnits, height: wallBlock.heightUnits,
+    };
+    // Safety net: a wall is never allowed to cover the start and exit pad, whatever the layout says.
+    const nearestXToStart = clampNumber(playerStartX, wall.x, wall.x + wall.width);
+    const nearestYToStart = clampNumber(playerStartY, wall.y, wall.y + wall.height);
+    if (distanceBetween(nearestXToStart, nearestYToStart, playerStartX, playerStartY) < 1.8) { debugLog('Wall skipped because it is too close to the exit:', JSON.stringify(wallBlock)); continue; }
+    walls.push(wall);
+  }
+  return walls;
+}
+
+// True when a point is inside a wall, or closer to one than marginUnits.
+function isPointInsideAnyWall(walls, pointX, pointY, marginUnits) {
+  return walls.some((wall) => pointX > wall.x - marginUnits && pointX < wall.x + wall.width + marginUnits && pointY > wall.y - marginUnits && pointY < wall.y + wall.height + marginUnits);
+}
+
+// Pushes a round thing (the ship or a bot) back out of any wall it has moved into.
+// Returns null when nothing was touched, or { x, y }: the direction pointing straight away from the wall.
+function pushCircleOutOfWalls(walls, circle, circleRadiusUnits) {
+  let lastWallNormal = null;
+  for (const wall of walls) {
+    const nearestX = clampNumber(circle.x, wall.x, wall.x + wall.width);
+    const nearestY = clampNumber(circle.y, wall.y, wall.y + wall.height);
+    const offsetX = circle.x - nearestX;
+    const offsetY = circle.y - nearestY;
+    const distanceToWall = Math.hypot(offsetX, offsetY);
+    if (distanceToWall >= circleRadiusUnits) continue;
+    if (distanceToWall > 0.0001) {
+      // Touching an edge or a corner: slide straight back out along the shortest path.
+      lastWallNormal = { x: offsetX / distanceToWall, y: offsetY / distanceToWall };
+      circle.x = nearestX + lastWallNormal.x * circleRadiusUnits;
+      circle.y = nearestY + lastWallNormal.y * circleRadiusUnits;
+    } else {
+      // The middle of the circle is inside the wall (a very fast bot can do this). Pop out of the nearest side.
+      const distanceToLeft = circle.x - wall.x;
+      const distanceToRight = wall.x + wall.width - circle.x;
+      const distanceToTop = circle.y - wall.y;
+      const distanceToBottom = wall.y + wall.height - circle.y;
+      const smallestDistance = Math.min(distanceToLeft, distanceToRight, distanceToTop, distanceToBottom);
+      if (smallestDistance === distanceToLeft) { circle.x = wall.x - circleRadiusUnits; lastWallNormal = { x: -1, y: 0 }; }
+      else if (smallestDistance === distanceToRight) { circle.x = wall.x + wall.width + circleRadiusUnits; lastWallNormal = { x: 1, y: 0 }; }
+      else if (smallestDistance === distanceToTop) { circle.y = wall.y - circleRadiusUnits; lastWallNormal = { x: 0, y: -1 }; }
+      else { circle.y = wall.y + wall.height + circleRadiusUnits; lastWallNormal = { x: 0, y: 1 }; }
+    }
+  }
+  return lastWallNormal;
+}
+
 /* ----- Shared rules: getting hurt, picking up loot, power-ups, lasers ----- */
 
 // Every kind of danger (bots, lasers, bullets, the black hole) goes through this one function,
@@ -1224,6 +1733,16 @@ function showHackBanner(bannerText, bannerSeconds) {
 function damagePlayer(run, damageSourceName) {
   const player = run.player;
   if (run.phase !== 'playing' || player.invulnerableSeconds > 0) return false;
+  // Base module: the Giant Robot Guard soaks up the first hit of the hack. It does not count against the NO HITS star.
+  if (run.robotGuardBlocksRemaining > 0) {
+    run.robotGuardBlocksRemaining--;
+    player.invulnerableSeconds = INVULNERABLE_SECONDS_AFTER_HIT;
+    showHackBanner('ROBOT GUARD BLOCKED IT!', 1.3);
+    spawnHackParticles(player.x, player.y, 22, '#ffc94d');
+    soundEffects.powerUp();
+    debugLog('Robot Guard blocked a hit from', damageSourceName, '| blocks left:', run.robotGuardBlocksRemaining);
+    return false;
+  }
   run.shieldsRemaining--;
   run.hitsTaken++;
   run.coinStreakCount = 0;   // getting hit breaks the combo
@@ -1260,7 +1779,7 @@ function collectLootPickup(run, worldX, worldY, baseValue, isBigPrize) {
 function activatePowerUp(run, powerUpId) {
   const powerUp = getPowerUpById(powerUpId);
   if (!powerUp) { debugLog('Unknown power-up:', powerUpId); return; }
-  run.powerUpSecondsRemaining[powerUpId] = powerUp.durationSeconds;
+  run.powerUpSecondsRemaining[powerUpId] = powerUp.durationSeconds * getPowerUpDurationMultiplier();   // the Holo Palm Tree makes these last longer
   showHackBanner(powerUp.bannerText, 1.2);
   if (powerUpId === 'freeze') soundEffects.freeze(); else soundEffects.powerUp();
   if (powerUpId === 'emp') {
@@ -1270,6 +1789,7 @@ function activatePowerUp(run, powerUpId) {
     run.screenShakeSeconds = 0.25;
     spawnHackParticles(run.player.x, run.player.y, 40, powerUp.color);
   }
+  if (powerUpId === 'heart') run.shieldsRemaining = Math.min(run.shieldsAtStart, run.shieldsRemaining + 1);
   debugLog('Power-up collected:', powerUpId, '| lasts', powerUp.durationSeconds, 'seconds');
 }
 
@@ -1419,6 +1939,13 @@ function updateHackRun(deltaSeconds) {
     }
   }
 
+  // Walls inside the vault. The ship slides along them, or bounces softly in low gravity.
+  const playerWallNormal = pushCircleOutOfWalls(run.walls, player, PLAYER_RADIUS_UNITS);
+  if (playerWallNormal && isLowGravity) {
+    const playerSpeedIntoWall = player.velocityX * playerWallNormal.x + player.velocityY * playerWallNormal.y;
+    if (playerSpeedIntoWall < 0) { player.velocityX -= 1.5 * playerSpeedIntoWall * playerWallNormal.x; player.velocityY -= 1.5 * playerSpeedIntoWall * playerWallNormal.y; }
+  }
+
   // Keep the ship inside the vault. In low gravity it bounces softly off the walls instead of sticking to them.
   const playerMaximumX = run.worldWidthUnits - PLAYER_RADIUS_UNITS;
   const playerMaximumY = run.worldHeightUnits - PLAYER_RADIUS_UNITS;
@@ -1437,7 +1964,8 @@ function updateHackRun(deltaSeconds) {
   if (!run.powerUpOnFloor) {
     run.secondsUntilNextPowerUp -= deltaSeconds;
     if (run.secondsUntilNextPowerUp <= 0) {
-      const powerUpChoices = run.availablePowerUpIds.filter((powerUpId) => powerUpId !== run.lastPowerUpId);
+      // A heart only shows up when there is a lost shield to give back.
+      const powerUpChoices = run.availablePowerUpIds.filter((powerUpId) => powerUpId !== run.lastPowerUpId && (powerUpId !== 'heart' || run.shieldsRemaining < run.shieldsAtStart));
       const chosenPowerUpId = powerUpChoices[Math.floor(Math.random() * powerUpChoices.length)] || run.availablePowerUpIds[0];
       let spawnX = run.worldWidthUnits / 2;
       let spawnY = 2;
@@ -1446,7 +1974,7 @@ function updateHackRun(deltaSeconds) {
         spawnY = randomBetween(1.5, run.worldHeightUnits - 1.5);
         const isFarFromPlayer = distanceBetween(spawnX, spawnY, player.x, player.y) > 3;
         const isClearOfBlackHole = !run.gravityWell || distanceBetween(spawnX, spawnY, run.gravityWell.x, run.gravityWell.y) > 2.4;
-        if (isFarFromPlayer && isClearOfBlackHole) break;
+        if (isFarFromPlayer && isClearOfBlackHole && !isPointInsideAnyWall(run.walls, spawnX, spawnY, 0.7)) break;
       }
       run.powerUpOnFloor = { id: chosenPowerUpId, x: spawnX, y: spawnY, secondsRemaining: POWER_UP_STAYS_ON_FLOOR_SECONDS };
       run.lastPowerUpId = chosenPowerUpId;
@@ -1469,7 +1997,7 @@ function updateHackRun(deltaSeconds) {
 
   // ----- Coins and gems -----
   run.secondsSinceLastCoin += deltaSeconds;
-  if (run.secondsSinceLastCoin > COMBO_WINDOW_SECONDS) run.coinStreakCount = 0;
+  if (run.secondsSinceLastCoin > getComboWindowSeconds()) run.coinStreakCount = 0;
   for (const coin of run.coins) {
     if (coin.isCollected) continue;
     const distanceToPlayer = distanceBetween(coin.x, coin.y, player.x, player.y);
@@ -1559,6 +2087,7 @@ function updateHackRun(deltaSeconds) {
     bullet.x += bullet.velocityX * deltaSeconds;
     bullet.y += bullet.velocityY * deltaSeconds;
     bullet.isGone = bullet.x < 0 || bullet.y < 0 || bullet.x > run.worldWidthUnits || bullet.y > run.worldHeightUnits;
+    if (!bullet.isGone && isPointInsideAnyWall(run.walls, bullet.x, bullet.y, 0)) { bullet.isGone = true; spawnHackParticles(bullet.x, bullet.y, 4, '#ff9d3d'); }   // walls block bullets
     if (!bullet.isGone && distanceBetween(bullet.x, bullet.y, player.x, player.y) < PLAYER_RADIUS_UNITS * 0.8 + TURRET_BULLET_RADIUS_UNITS) {
       // A bullet that touches a blinking (just hit) ship fizzles out without hurting.
       bullet.isGone = true;
@@ -1609,6 +2138,23 @@ function updateHackRun(deltaSeconds) {
       if (bot.x > run.worldWidthUnits - bot.radius) { bot.x = run.worldWidthUnits - bot.radius; bot.velocityX = -Math.abs(bot.velocityX); didHitWall = true; }
       if (bot.y < bot.radius) { bot.y = bot.radius; bot.velocityY = Math.abs(bot.velocityY); didHitWall = true; }
       if (bot.y > run.worldHeightUnits - bot.radius) { bot.y = run.worldHeightUnits - bot.radius; bot.velocityY = -Math.abs(bot.velocityY); didHitWall = true; }
+      // Walls inside the vault. Bouncing bots bounce off them. Hunters (and the stalking Warden) slide around them.
+      const botWallNormal = pushCircleOutOfWalls(run.walls, bot, bot.radius);
+      if (botWallNormal) {
+        const botSpeedIntoWall = bot.velocityX * botWallNormal.x + bot.velocityY * botWallNormal.y;
+        const botSlidesAroundWalls = bot.kind === 'chaser' || (bot.kind === 'boss' && bot.mode === 'stalk');
+        if (botSlidesAroundWalls) {
+          if (botSpeedIntoWall < 0) { bot.velocityX -= botSpeedIntoWall * botWallNormal.x; bot.velocityY -= botSpeedIntoWall * botWallNormal.y; }
+          // Pick the way around the wall that heads toward the player, and keep going that way if it is a tie.
+          const towardPlayerAlongWall = -botWallNormal.y * (player.x - bot.x) + botWallNormal.x * (player.y - bot.y);
+          if (Math.abs(towardPlayerAlongWall) > 0.3 || !bot.wallSlideDirection) bot.wallSlideDirection = towardPlayerAlongWall >= 0 ? 1 : -1;
+          bot.x += -botWallNormal.y * bot.wallSlideDirection * 1.8 * deltaSeconds;
+          bot.y += botWallNormal.x * bot.wallSlideDirection * 1.8 * deltaSeconds;
+        } else {
+          if (botSpeedIntoWall < 0) { bot.velocityX -= 2 * botSpeedIntoWall * botWallNormal.x; bot.velocityY -= 2 * botSpeedIntoWall * botWallNormal.y; }
+          didHitWall = true;
+        }
+      }
       bot.spinAngle += deltaSeconds * (bot.kind === 'mini' ? 5 : 2.5);
 
       // The Warden slams into the wall at the end of a dash, gets dizzy, and drops a bonus gem.
@@ -1625,9 +2171,16 @@ function updateHackRun(deltaSeconds) {
           // The gem lands a couple of units back toward the middle, so it is never stuck inside the wall.
           const distanceToCenter = Math.max(0.01, distanceBetween(bot.x, bot.y, run.worldWidthUnits / 2, run.worldHeightUnits / 2));
           const gemDropDistance = Math.min(2.2, distanceToCenter * 0.5);
+          let gemDropX = bot.x;
+          let gemDropY = bot.y;
+          for (let dropAttempt = 0; dropAttempt < 12; dropAttempt++) {
+            gemDropX = clampNumber(bot.x + ((run.worldWidthUnits / 2 - bot.x) / distanceToCenter) * gemDropDistance + randomBetween(-0.8, 0.8), 0.6, run.worldWidthUnits - 0.6);
+            gemDropY = clampNumber(bot.y + ((run.worldHeightUnits / 2 - bot.y) / distanceToCenter) * gemDropDistance + randomBetween(-0.8, 0.8), 0.6, run.worldHeightUnits - 0.6);
+            if (!isPointInsideAnyWall(run.walls, gemDropX, gemDropY, 0.5)) break;   // never drop a gem inside a wall
+          }
           run.bonusGems.push({
-            x: bot.x + ((run.worldWidthUnits / 2 - bot.x) / distanceToCenter) * gemDropDistance + randomBetween(-0.8, 0.8),
-            y: bot.y + ((run.worldHeightUnits / 2 - bot.y) / distanceToCenter) * gemDropDistance + randomBetween(-0.8, 0.8),
+            x: gemDropX,
+            y: gemDropY,
             value: run.bank.coinValue * 3, secondsRemaining: BONUS_GEM_STAYS_SECONDS, wobbleOffset: Math.random() * 6.28,
           });
           showHackBanner('THE WARDEN DROPPED A GEM!', 1.4);
@@ -1669,6 +2222,7 @@ function endHackRun(outcomeName) {
   saveData.bestSingleHackPayout = Math.max(saveData.bestSingleHackPayout, finalPayout);
 
   // Stars: work out which ones this run earned, and remember which of those are brand new.
+  const totalStarCountBeforeThisRun = getTotalStarCount();
   const starsEarnedThisRun = { escaped: didEscape, cleanSweep: isCleanSweep, noHits: didEscape && run.hitsTaken === 0 };
   if (!saveData.bankStars[run.bank.id]) saveData.bankStars[run.bank.id] = {};
   const savedStarsForBank = saveData.bankStars[run.bank.id];
@@ -1718,6 +2272,17 @@ function endHackRun(outcomeName) {
     badgeElement.appendChild(createElementWithText('span', 'star-shape', '★'));
     badgeElement.appendChild(createElementWithText('span', '', star.label));
     resultStarsElement.appendChild(badgeElement);
+  }
+
+  // Star rewards that this run just unlocked get a shout-out on the result pop-up.
+  const resultRewardsElement = document.getElementById('resultRewards');
+  resultRewardsElement.replaceChildren();
+  const totalStarCountNow = getTotalStarCount();
+  for (const starReward of STAR_REWARD_LIST) {
+    if (starReward.starsNeeded > totalStarCountBeforeThisRun && starReward.starsNeeded <= totalStarCountNow) {
+      resultRewardsElement.appendChild(createElementWithText('div', 'reward-note', starReward.emoji + ' REWARD UNLOCKED: ' + starReward.name + '. ' + starReward.description));
+      debugLog('Star reward unlocked:', starReward.id, 'at', totalStarCountNow, 'stars');
+    }
   }
 
   // A short pause before the pop-up, so the player sees what happened in the vault first.
@@ -1800,6 +2365,36 @@ function drawHackRun() {
   context.lineWidth = 3;
   context.strokeRect(worldOriginX, worldOriginY, worldPixelWidth, worldPixelHeight);
   context.shadowBlur = 0;
+
+  // Walls: solid neon blocks. They stop the ship, bounce the bots, and block turret bullets.
+  for (const wall of run.walls) {
+    const wallScreenX = toScreenX(wall.x);
+    const wallScreenY = toScreenY(wall.y);
+    const wallPixelWidth = wall.width * pixelsPerUnit;
+    const wallPixelHeight = wall.height * pixelsPerUnit;
+    context.fillStyle = '#1a1140';
+    context.shadowColor = '#2ff3e0';
+    context.shadowBlur = 10;
+    context.strokeStyle = '#2ff3e0';
+    context.lineWidth = 2;
+    context.fillRect(wallScreenX, wallScreenY, wallPixelWidth, wallPixelHeight);
+    context.strokeRect(wallScreenX, wallScreenY, wallPixelWidth, wallPixelHeight);
+    context.shadowBlur = 0;
+    // Diagonal stripes so a wall never looks like empty floor.
+    context.save();
+    context.beginPath();
+    context.rect(wallScreenX, wallScreenY, wallPixelWidth, wallPixelHeight);
+    context.clip();
+    context.strokeStyle = 'rgba(47, 243, 224, 0.22)';
+    context.lineWidth = 2;
+    context.beginPath();
+    for (let stripeOffset = -wallPixelHeight; stripeOffset < wallPixelWidth; stripeOffset += 9) {
+      context.moveTo(wallScreenX + stripeOffset, wallScreenY + wallPixelHeight);
+      context.lineTo(wallScreenX + stripeOffset + wallPixelHeight, wallScreenY);
+    }
+    context.stroke();
+    context.restore();
+  }
 
   // Black hole (the Black Hole Vault gimmick). Drawn first so everything else sits on top of it.
   if (run.gravityWell) {
@@ -2233,7 +2828,7 @@ function drawHackRun() {
   let powerUpPillIndex = 0;
   for (const powerUp of POWER_UP_LIST) {
     const secondsRemaining = run.powerUpSecondsRemaining[powerUp.id];
-    if (secondsRemaining <= 0 || run.phase === 'ended') continue;
+    if (!(secondsRemaining > 0) || powerUp.durationSeconds <= 0 || run.phase === 'ended') continue;
     const pillX = arena.x + 10;
     const pillY = arena.y + 10 + powerUpPillIndex * 30;
     const pillWidth = 104;
@@ -2268,7 +2863,7 @@ function drawHackRun() {
     context.font = '700 12px "Chakra Petch", sans-serif';
     context.fillStyle = '#f6f0ff';
     context.fillText('+' + comboBonusPercent + '% MONEY', comboRightX, comboTopY + 18);
-    const comboTimeLeftFraction = clampNumber(1 - run.secondsSinceLastCoin / COMBO_WINDOW_SECONDS, 0, 1);
+    const comboTimeLeftFraction = clampNumber(1 - run.secondsSinceLastCoin / getComboWindowSeconds(), 0, 1);
     context.fillStyle = 'rgba(255, 201, 77, 0.8)';
     context.fillRect(comboRightX - 90 * comboTimeLeftFraction, comboTopY + 28, 90 * comboTimeLeftFraction, 4);
     context.textAlign = 'center';
@@ -2352,6 +2947,7 @@ document.getElementById('playButton').addEventListener('click', () => {
 });
 document.getElementById('tabBanks').addEventListener('click', () => { activePanelTabName = 'banks'; soundEffects.click(); document.getElementById('panelList').scrollTop = 0; refreshHideoutScreen(); });
 document.getElementById('tabBuild').addEventListener('click', () => { activePanelTabName = 'build'; soundEffects.click(); document.getElementById('panelList').scrollTop = 0; refreshHideoutScreen(); });
+document.getElementById('tabShip').addEventListener('click', () => { activePanelTabName = 'ship'; soundEffects.click(); document.getElementById('panelList').scrollTop = 0; refreshHideoutScreen(); });
 document.getElementById('soundButton').addEventListener('click', () => {
   saveData.soundMuted = !saveData.soundMuted;
   writeSaveData();
@@ -2434,6 +3030,8 @@ window.spaceHackerDebug = {
   // Try spaceHackerDebug.givePowerUp('emp') during a hack. The ids are: freeze, speed, double, emp.
   givePowerUp(powerUpId) { if (hackRun && hackRun.phase === 'playing') activatePowerUp(hackRun, powerUpId); else debugLog('Start a hack first.'); },
   clearStars() { saveData.bankStars = {}; writeSaveData(); if (currentScreenName === 'hideout') refreshHideoutScreen(); debugLog('Cheat: all stars cleared.'); },
+  giveAllStars() { for (const bank of BANK_LIST) { saveData.bankStars[bank.id] = {}; for (const star of STAR_LIST) saveData.bankStars[bank.id][star.id] = true; } writeSaveData(); if (currentScreenName === 'hideout') refreshHideoutScreen(); debugLog('Cheat: every star given.'); },
+  setBaseLevel(baseLevel) { saveData.upgradeLevels.hideout = clampNumber(baseLevel, 0, 5); writeSaveData(); if (currentScreenName === 'hideout') refreshHideoutScreen(); debugLog('Cheat: base level set to', saveData.upgradeLevels.hideout); },
 };
 
 startGame();
