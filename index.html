@@ -41,6 +41,7 @@
   body[data-screen="title"] #titleScreen { display: flex; }
   body[data-screen="hideout"] #hideoutHud, body[data-screen="hideout"] #hideoutPanel { display: flex; }
   body[data-screen="hack"] #hackHud, body[data-screen="result"] #hackHud { display: block; }
+  body[data-screen="editor"] #editorHud { display: block; }
 
   .big-button {
     font-family: var(--font-display); font-size: 1.25rem; letter-spacing: 0.04em; color: #1a0520;
@@ -187,6 +188,42 @@
   <div id="hackHint"></div>
 </div>
 
+<!-- ============================ VAULT BUILDER ============================ -->
+<style>
+  /* The bars float over the canvas. Taps in the gap between them fall through to the canvas, which is the vault. */
+  #editorHud { position: absolute; inset: 0; pointer-events: none; }
+  .editor-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; pointer-events: auto; }
+  .editor-top button, .editor-options button { background: #24164d; border: 2px solid var(--panel-edge); border-radius: 9px; padding: 9px 10px; font-weight: 700; font-size: 0.78rem; letter-spacing: 0.06em; }
+  .editor-top #editorTestButton { background: var(--pink); border-color: var(--pink); color: #1a0520; font-family: var(--font-display); font-weight: 400; font-size: 0.9rem; }
+  #editorTitle { font-family: var(--font-display); color: var(--cyan); font-size: 1rem; text-align: center; }
+  #editorBottom { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: auto; background: linear-gradient(180deg, rgba(23, 13, 51, 0.97), rgba(13, 6, 32, 0.99)); border-top: 3px solid var(--pink); padding: 6px 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  #editorMessage { min-height: 1.2em; text-align: center; font-size: 0.82rem; font-weight: 700; color: var(--gold); }
+  .editor-options { display: flex; gap: 6px; }
+  .editor-options button { flex: 1; padding: 8px 4px; font-size: 0.68rem; }
+  .editor-tools { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .editor-tool { flex: none; width: 62px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border-radius: 10px; background: #1f1344; border: 2px solid var(--panel-edge); font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
+  .editor-tool-symbol { font-size: 1.35rem; line-height: 1.1; color: var(--cyan); }
+  .editor-tool.is-selected { border-color: var(--gold); background: #3a2a1a; color: var(--gold); box-shadow: 0 0 12px rgba(255, 201, 77, 0.5); }
+  .card-action-stack { flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .card-action-stack .card-action { padding: 7px 10px; font-size: 0.8rem; }
+</style>
+<div id="editorHud" class="screen-layer">
+  <div class="editor-top">
+    <button id="editorDoneButton" type="button">◀ DONE</button>
+    <div id="editorTitle">MY VAULT</div>
+    <button id="editorTestButton" type="button">TEST ▶</button>
+  </div>
+  <div id="editorBottom">
+    <div id="editorMessage" aria-live="polite"></div>
+    <div class="editor-options">
+      <button id="editorSpecialButton" type="button">SPECIAL: NONE</button>
+      <button id="editorSpeedButton" type="button">BOTS: MEDIUM</button>
+      <button id="editorClearButton" type="button">CLEAR ALL</button>
+    </div>
+    <div id="editorTools" class="editor-tools"></div>
+  </div>
+</div>
+
 <!-- ============================ POP-UP WINDOWS ============================ -->
 <style>
   .modal-backdrop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(13, 6, 32, 0.72); }
@@ -258,6 +295,7 @@
      3. Sound effects
      4. Hideout screen (the matrix grid scene, the growing base, the bank list, the build shop, the ship tab)
      5. Hack mini-game (the vault you fly around in: gimmicks, enemies, power-ups, combos)
+   5b. Vault Builder (make your own vaults; kept separate from the real game)
      6. Main loop and startup
 
    Everything is plain JavaScript in one file on purpose, so it can be hosted anywhere
@@ -518,6 +556,7 @@ function createFreshSaveData() {
     hasSeenControlsHint: false,
     bankStars: {},              // for example { pluto: { escaped: true, cleanSweep: true } }
     shipStyle: { colorId: 'cyan', trailId: 'gold', shapeId: 'dart' },   // picked on the SHIP tab
+    customVaults: [],           // vaults made in the Vault Builder, one per slot
   };
 }
 
@@ -534,6 +573,7 @@ function loadSaveData() {
     saveData.upgradeLevels = Object.assign({}, parsedSave.upgradeLevels);
     saveData.bankStars = Object.assign({}, parsedSave.bankStars);   // missing in saves from before stars existed, which is fine
     saveData.shipStyle = Object.assign({}, createFreshSaveData().shipStyle, parsedSave.shipStyle);
+    saveData.customVaults = Array.isArray(parsedSave.customVaults) ? parsedSave.customVaults : [];
     debugLog('Save loaded.', JSON.stringify(saveData));
   } catch (loadError) {
     debugLog('Could not load the save. Playing without one.', loadError);
@@ -673,7 +713,7 @@ const EMOJI_FONT_STACK = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emo
 let canvasWidthCssPixels = 0;
 let canvasHeightCssPixels = 0;
 let animationClockSeconds = 0;        // keeps counting forever; drives twinkles, bobbing, pulses
-let currentScreenName = 'title';      // 'title' | 'hideout' | 'hack' | 'result'
+let currentScreenName = 'title';      // 'title' | 'hideout' | 'hack' | 'result' | 'editor'
 let hideoutSceneRectangle = { x: 0, y: 0, width: 100, height: 100 };
 
 function resizeCanvasToWindow() {
@@ -1318,6 +1358,7 @@ function renderBankCards(panelListElement) {
     cardElement.appendChild(hackButton);
     panelListElement.appendChild(cardElement);
   });
+  renderCustomVaultCards(panelListElement);   // the Vault Builder lives below the real banks
 }
 
 function renderBuildCards(panelListElement) {
@@ -1496,7 +1537,8 @@ function getHackArenaRectangle() {
 
 function getPowerUpById(powerUpId) { return POWER_UP_LIST.find((powerUp) => powerUp.id === powerUpId); }
 
-function startHackRun(bank) {
+// isEditorPreview is only used by the Vault Builder: it builds the vault but does not start playing it.
+function startHackRun(bank, isEditorPreview) {
   ensureAudioContextStarted();
   const arena = getHackArenaRectangle();
   const arenaAspectRatio = arena.height / arena.width;
@@ -1515,6 +1557,10 @@ function startHackRun(bank) {
 
   // Scatter coins: not on top of the start point, and not stacked on each other.
   const coins = [];
+  // A vault from the Vault Builder puts its coins exactly where they were placed, so the random scatter below is skipped.
+  if (bank.customLayout) {
+    for (const placedCoin of bank.customLayout.coins) coins.push({ x: placedCoin.x * worldWidthUnits, y: placedCoin.y * worldHeightUnits, isGem: Boolean(placedCoin.isGem), value: placedCoin.isGem ? bank.coinValue * GEM_VALUE_MULTIPLIER : bank.coinValue, isCollected: false, wobbleOffset: Math.random() * 6.28 });
+  }
   let placementAttempts = 0;
   while (coins.length < bank.coinCount && placementAttempts < 4000) {
     placementAttempts++;
@@ -1565,6 +1611,20 @@ function startHackRun(bank) {
       mode: 'stalk', modeSecondsRemaining: BOSS_STALK_SECONDS, dashAngle: Math.PI / 2, gemsDropped: 0 });
   }
 
+  // Vault Builder bots start exactly where they were placed.
+  if (bank.customLayout) {
+    for (const placedBot of bank.customLayout.bots) {
+      const placedBotX = placedBot.x * worldWidthUnits;
+      const placedBotY = placedBot.y * worldHeightUnits;
+      const travelAngle = randomBetween(0, Math.PI * 2);
+      const newBot = { kind: placedBot.kind, radius: BOT_RADIUS_UNITS, x: placedBotX, y: placedBotY, velocityX: 0, velocityY: 0, spinAngle: 0, stunnedSeconds: 0, isRemoved: false };
+      if (placedBot.kind === 'bouncer') { newBot.velocityX = Math.cos(travelAngle) * bank.botSpeed; newBot.velocityY = Math.sin(travelAngle) * bank.botSpeed; }
+      if (placedBot.kind === 'splitter') { newBot.radius = SPLITTER_BOT_RADIUS_UNITS; newBot.velocityX = Math.cos(travelAngle) * bank.botSpeed * 0.7; newBot.velocityY = Math.sin(travelAngle) * bank.botSpeed * 0.7; newBot.secondsUntilSplit = randomBetween(9, 14); }
+      if (placedBot.kind === 'boss') { newBot.radius = BOSS_BOT_RADIUS_UNITS; newBot.mode = 'stalk'; newBot.modeSecondsRemaining = BOSS_STALK_SECONDS; newBot.dashAngle = Math.PI / 2; newBot.gemsDropped = 0; }
+      bots.push(newBot);
+    }
+  }
+
   // Turrets sit still and shoot. They never spawn close to the start or close to each other.
   const turrets = [];
   for (let turretIndex = 0; turretIndex < (bank.turretCount || 0); turretIndex++) {
@@ -1583,6 +1643,25 @@ function startHackRun(bank) {
     lasers.push({ kind: 'spinner', centerX: worldCenterX, centerY: worldCenterY, innerRadius: 1.1, outerRadius: Math.min(worldWidthUnits, worldHeightUnits) / 2 - 2.4, angle: 0, armCount: 2 });
   } else if (gimmickId === 'laserSweep') {
     lasers.push({ kind: 'sweeper', y: 1.2, direction: 1, minimumY: 1.2, maximumY: worldHeightUnits - 3.4, gapCenterX: randomBetween(2.4, worldWidthUnits - 2.4), warningSecondsRemaining: 0 });
+  }
+  // Vault Builder turrets and laser gates.
+  if (bank.customLayout) {
+    bank.customLayout.turrets.forEach((placedTurret, turretIndex) => {
+      turrets.push({ x: placedTurret.x * worldWidthUnits, y: placedTurret.y * worldHeightUnits, aimAngle: Math.PI / 2, secondsUntilCharge: 1.5 + turretIndex * 1.2, chargeSecondsRemaining: 0 });
+    });
+    bank.customLayout.gates.forEach((placedGate, gateIndex) => {
+      const gateCenterX = placedGate.x * worldWidthUnits;
+      const gateCenterY = placedGate.y * worldHeightUnits;
+      const halfLengthX = placedGate.isVertical ? 0 : CUSTOM_VAULT_GATE_LENGTH_UNITS / 2;
+      const halfLengthY = placedGate.isVertical ? CUSTOM_VAULT_GATE_LENGTH_UNITS / 2 : 0;
+      lasers.push({
+        kind: 'gate',
+        startX: clampNumber(gateCenterX - halfLengthX, 0.2, worldWidthUnits - 0.2), startY: clampNumber(gateCenterY - halfLengthY, 0.2, worldHeightUnits - 0.2),
+        endX: clampNumber(gateCenterX + halfLengthX, 0.2, worldWidthUnits - 0.2), endY: clampNumber(gateCenterY + halfLengthY, 0.2, worldHeightUnits - 0.2),
+        // In the builder every gate is shown switched on. In play they take turns, so there is always a way through.
+        cycleOffsetSeconds: isEditorPreview ? 0 : (gateIndex * 0.9) % LASER_GATE_CYCLE_SECONDS,
+      });
+    });
   }
   const gravityWell = gimmickId === 'gravityWell' ? { x: worldCenterX, y: worldCenterY } : null;
 
@@ -1610,6 +1689,12 @@ function startHackRun(bank) {
     secondsSinceEnded: 0, outcome: null,
     particles: [], floatingTexts: [], screenShakeSeconds: 0, bannerText: '', bannerSecondsRemaining: 0,
   };
+  if (isEditorPreview) {
+    // Frozen copy for the Vault Builder to draw. Nothing below here (hint, HUD, screen change) should happen.
+    hackRun.phase = 'editing';
+    hackRun.magnetRadius = 0;
+    return;
+  }
   if (ownsUpgrade('rocket')) hackRun.powerUpSecondsRemaining.speed = ROCKET_LAUNCH_TURBO_SECONDS;   // the Getaway Rocket's launch boost
   debugLog('Hack started:', bank.name, '| gimmick', gimmickId, '| world', worldWidthUnits.toFixed(1) + 'x' + worldHeightUnits.toFixed(1), '| coins', coins.length, '| bots', bots.length, '| turrets', turrets.length, '| lasers', lasers.length, '| shields', hackRun.shieldsRemaining, '| trace seconds', hackRun.traceLimitSeconds.toFixed(1), '| speed', hackRun.playerSpeed.toFixed(2), '| magnet', hackRun.magnetRadius, '| power-ups', availablePowerUpIds.join(','), '| walls', walls.length, '| robot guard blocks', hackRun.robotGuardBlocksRemaining, '| trace head start', getTraceHeadStartSeconds());
 
@@ -1672,7 +1757,7 @@ function showHackBanner(bannerText, bannerSeconds) {
 
 // Turns a bank's wall layout into real rectangles for this screen shape: [{ x, y, width, height }] in vault units.
 function buildWallsForBank(bank, worldWidthUnits, worldHeightUnits, playerStartX, playerStartY) {
-  const wallLayout = WALL_LAYOUTS[bank.wallLayout || 'none'] || [];
+  const wallLayout = bank.customWallBlocks || WALL_LAYOUTS[bank.wallLayout || 'none'] || [];   // customWallBlocks comes from the Vault Builder
   const walls = [];
   for (const wallBlock of wallLayout) {
     const wall = {
@@ -2200,6 +2285,348 @@ function updateHackRun(deltaSeconds) {
   run.bots = run.bots.filter((bot) => !bot.isRemoved).concat(newBotsToAdd);
 }
 
+/* -------------------------------------------------------------------------------------
+   5b. VAULT BUILDER
+   Build your own vault, test it, and dare someone to beat your best time.
+   It lives off to the side: the cards sit at the bottom of the BANKS tab, and nothing a custom
+   vault does touches the real game. No money is kept, no stars are earned, no stats change.
+
+   Every placed thing is saved as a fraction of the vault (x: 0.5, y: 0.5 is the middle), the same
+   way the wall layouts work, so a vault built on a phone still fits on a big monitor.
+   ------------------------------------------------------------------------------------- */
+
+const CUSTOM_VAULT_SLOT_COUNT = 3;
+const CUSTOM_VAULT_COIN_VALUE = 100;           // pretend money, it is never added to the real total
+const CUSTOM_VAULT_TRACE_SECONDS = 60;
+const CUSTOM_VAULT_NO_BUILD_RADIUS_UNITS = 2.2;   // nothing can be placed this close to the start and exit pad
+const CUSTOM_VAULT_GATE_LENGTH_UNITS = 3;
+const CUSTOM_VAULT_BOT_SPEED_LIST = [
+  { id: 'slow',   label: 'SLOW',   speed: 2.2 },
+  { id: 'medium', label: 'MEDIUM', speed: 3.0 },
+  { id: 'fast',   label: 'FAST',   speed: 3.8 },
+];
+const CUSTOM_VAULT_SPECIAL_LIST = [
+  { id: 'none',        label: 'NONE' },
+  { id: 'lowGravity',  label: 'LOW GRAVITY' },
+  { id: 'gravityWell', label: 'BLACK HOLE' },
+];
+
+// The buttons along the bottom of the builder. listName is which list in the saved vault the tool adds to,
+// and limit is the most of that list a vault can hold. Add a line to add a tool, then handle it in placeEditorItem().
+const EDITOR_TOOL_LIST = [
+  { id: 'coin',      label: 'Coin',     symbol: '🪙', listName: 'coins',   limit: 40 },
+  { id: 'gem',       label: 'Gem',      symbol: '💎', listName: 'coins',   limit: 40 },
+  { id: 'wallWide',  label: 'Wall',     symbol: '▬',  listName: 'walls',   limit: 16, widthUnits: 2.4, heightUnits: 0.6 },
+  { id: 'wallTall',  label: 'Wall',     symbol: '▮',  listName: 'walls',   limit: 16, widthUnits: 0.6, heightUnits: 2.4 },
+  { id: 'wallBlock', label: 'Block',    symbol: '■',  listName: 'walls',   limit: 16, widthUnits: 1.4, heightUnits: 1.4 },
+  { id: 'bouncer',   label: 'Bouncer',  symbol: '🔴', listName: 'bots',    limit: 12 },
+  { id: 'chaser',    label: 'Hunter',   symbol: '🟣', listName: 'bots',    limit: 12 },
+  { id: 'splitter',  label: 'Splitter', symbol: '🟠', listName: 'bots',    limit: 12 },
+  { id: 'boss',      label: 'Warden',   symbol: '👁️', listName: 'bots',    limit: 12 },
+  { id: 'turret',    label: 'Turret',   symbol: '🎯', listName: 'turrets', limit: 4 },
+  { id: 'gateWide',  label: 'Laser',    symbol: '⚡▬', listName: 'gates',   limit: 6 },
+  { id: 'gateTall',  label: 'Laser',    symbol: '⚡▮', listName: 'gates',   limit: 6 },
+  { id: 'eraser',    label: 'Erase',    symbol: '🧽' },
+];
+
+let editorState = null;                       // { slotIndex, selectedToolId } while the builder is open, otherwise null
+let customVaultTestReturnsToEditor = false;   // true when a hack was started with the TEST button in the builder
+let editorMessageHideAtSeconds = 0;
+let editorPreviewSizeKey = '';
+
+function createEmptyCustomVault() {
+  return { coins: [], walls: [], bots: [], turrets: [], gates: [], specialId: 'none', botSpeedId: 'medium', bestSeconds: null };
+}
+
+// Returns the saved vault in a slot, or null when the slot is still empty.
+function getCustomVault(slotIndex) {
+  if (!Array.isArray(saveData.customVaults)) saveData.customVaults = [];
+  return saveData.customVaults[slotIndex] || null;
+}
+
+function getCustomVaultName(slotIndex) { return 'MY VAULT ' + (slotIndex + 1); }
+
+// Wraps a custom vault in the same shape as a line from BANK_LIST, so the normal hack code can run it.
+function makeBankFromCustomVault(slotIndex) {
+  const customVault = getCustomVault(slotIndex) || createEmptyCustomVault();
+  const botSpeedChoice = CUSTOM_VAULT_BOT_SPEED_LIST.find((speedChoice) => speedChoice.id === customVault.botSpeedId) || CUSTOM_VAULT_BOT_SPEED_LIST[1];
+  return {
+    id: 'customVault' + slotIndex, isCustomVault: true, customVaultSlotIndex: slotIndex,
+    name: getCustomVaultName(slotIndex), emoji: '🛠️', requiredHideoutLevel: 0,
+    coinCount: customVault.coins.length, coinValue: CUSTOM_VAULT_COIN_VALUE,
+    bouncerBotCount: 0, chaserBotCount: 0, botSpeed: botSpeedChoice.speed, traceSeconds: CUSTOM_VAULT_TRACE_SECONDS,
+    gimmick: customVault.specialId || 'none',
+    customLayout: customVault,
+    customWallBlocks: customVault.walls.map((placedWall) => ({ centerXFraction: placedWall.x, centerYFraction: placedWall.y, widthUnits: placedWall.widthUnits, heightUnits: placedWall.heightUnits })),
+  };
+}
+
+/* ----- The cards at the bottom of the BANKS tab ----- */
+
+function renderCustomVaultCards(panelListElement) {
+  panelListElement.appendChild(createElementWithText('div', 'list-heading', 'VAULT BUILDER  ·  JUST FOR FUN, NO LOOT KEPT'));
+  for (let slotIndex = 0; slotIndex < CUSTOM_VAULT_SLOT_COUNT; slotIndex++) {
+    const customVault = getCustomVault(slotIndex);
+    const hasCoins = Boolean(customVault) && customVault.coins.length > 0;
+    const cardElement = createElementWithText('div', 'card');
+    cardElement.appendChild(createElementWithText('div', 'card-emoji', '🛠️'));
+    const bodyElement = createElementWithText('div', 'card-body');
+    bodyElement.appendChild(createElementWithText('div', 'card-name', getCustomVaultName(slotIndex)));
+    let detailText = 'Empty. Tap BUILD to make your own vault.';
+    if (customVault) {
+      const enemyCount = customVault.bots.length + customVault.turrets.length;
+      detailText = customVault.coins.length + ' coins · ' + enemyCount + ' enemies · ' + customVault.walls.length + ' walls · ' + customVault.gates.length + ' lasers';
+    }
+    bodyElement.appendChild(createElementWithText('div', 'card-detail', detailText));
+    if (customVault && customVault.bestSeconds !== null) bodyElement.appendChild(createElementWithText('div', 'hazard-list', 'BEST TIME ' + customVault.bestSeconds.toFixed(1) + 's. CAN ANYONE BEAT IT?'));
+    cardElement.appendChild(bodyElement);
+
+    const buttonStackElement = createElementWithText('div', 'card-action-stack');
+    const playButton = createElementWithText('button', 'card-action is-hack', 'PLAY');
+    playButton.type = 'button';
+    playButton.disabled = !hasCoins;
+    playButton.addEventListener('click', () => { customVaultTestReturnsToEditor = false; startHackRun(makeBankFromCustomVault(slotIndex)); });
+    const buildButton = createElementWithText('button', 'card-action', 'BUILD');
+    buildButton.type = 'button';
+    buildButton.addEventListener('click', () => openVaultEditor(slotIndex));
+    buttonStackElement.appendChild(playButton);
+    buttonStackElement.appendChild(buildButton);
+    cardElement.appendChild(buttonStackElement);
+    panelListElement.appendChild(cardElement);
+  }
+}
+
+/* ----- Opening, closing, and testing ----- */
+
+function openVaultEditor(slotIndex) {
+  if (!getCustomVault(slotIndex)) { saveData.customVaults[slotIndex] = createEmptyCustomVault(); writeSaveData(); }
+  editorState = { slotIndex: slotIndex, selectedToolId: editorState && editorState.slotIndex === slotIndex ? editorState.selectedToolId : 'coin' };
+  debugLog('Vault builder opened for slot', slotIndex);
+  document.getElementById('editorTitle').textContent = getCustomVaultName(slotIndex);
+  switchToScreen('editor');
+  renderEditorToolButtons();
+  refreshEditorOptionButtons();
+  rebuildEditorPreview();
+  showEditorMessage('Pick a tool, then tap the vault to place it.');
+}
+
+function closeVaultEditor() {
+  debugLog('Vault builder closed.');
+  writeSaveData();
+  hackRun = null;
+  editorState = null;
+  activePanelTabName = 'banks';
+  switchToScreen('hideout');
+  refreshHideoutScreen();
+}
+
+function testCustomVaultFromEditor() {
+  const customVault = getCustomVault(editorState.slotIndex);
+  if (customVault.coins.length === 0) { showEditorMessage('Add at least one coin first, or the exit can never open!'); return; }
+  writeSaveData();
+  customVaultTestReturnsToEditor = true;
+  startHackRun(makeBankFromCustomVault(editorState.slotIndex));
+}
+
+// The builder shows the vault by making a real (but frozen) hack out of it and drawing that,
+// so what you see while building is exactly what you get when you play.
+function rebuildEditorPreview() {
+  startHackRun(makeBankFromCustomVault(editorState.slotIndex), true);
+  editorPreviewSizeKey = canvasWidthCssPixels + 'x' + canvasHeightCssPixels;
+}
+
+function showEditorMessage(messageText) {
+  document.getElementById('editorMessage').textContent = messageText;
+  editorMessageHideAtSeconds = animationClockSeconds + 2.6;
+}
+
+/* ----- The builder's buttons ----- */
+
+function renderEditorToolButtons() {
+  const toolsElement = document.getElementById('editorTools');
+  toolsElement.replaceChildren();
+  for (const editorTool of EDITOR_TOOL_LIST) {
+    const toolButton = createElementWithText('button', 'editor-tool' + (editorState.selectedToolId === editorTool.id ? ' is-selected' : ''));
+    toolButton.type = 'button';
+    toolButton.appendChild(createElementWithText('span', 'editor-tool-symbol', editorTool.symbol));
+    toolButton.appendChild(createElementWithText('span', '', editorTool.label));
+    toolButton.addEventListener('click', () => {
+      editorState.selectedToolId = editorTool.id;
+      soundEffects.click();
+      const previousScrollLeft = toolsElement.scrollLeft;
+      renderEditorToolButtons();
+      toolsElement.scrollLeft = previousScrollLeft;   // keep the row from jumping back to the start
+    });
+    toolsElement.appendChild(toolButton);
+  }
+}
+
+function refreshEditorOptionButtons() {
+  const customVault = getCustomVault(editorState.slotIndex);
+  const specialChoice = CUSTOM_VAULT_SPECIAL_LIST.find((choice) => choice.id === customVault.specialId) || CUSTOM_VAULT_SPECIAL_LIST[0];
+  const botSpeedChoice = CUSTOM_VAULT_BOT_SPEED_LIST.find((choice) => choice.id === customVault.botSpeedId) || CUSTOM_VAULT_BOT_SPEED_LIST[1];
+  document.getElementById('editorSpecialButton').textContent = 'SPECIAL: ' + specialChoice.label;
+  document.getElementById('editorSpeedButton').textContent = 'BOTS: ' + botSpeedChoice.label;
+  document.getElementById('editorClearButton').textContent = 'CLEAR ALL';
+  editorClearButtonIsArmed = false;
+}
+
+// Any change to the vault wipes its best time, because it is not the same vault any more.
+function markCustomVaultChanged(customVault) {
+  customVault.bestSeconds = null;
+  writeSaveData();
+  rebuildEditorPreview();
+}
+
+let editorClearButtonIsArmed = false;
+function setUpEditorButtons() {
+  document.getElementById('editorDoneButton').addEventListener('click', () => { soundEffects.click(); closeVaultEditor(); });
+  document.getElementById('editorTestButton').addEventListener('click', testCustomVaultFromEditor);
+  document.getElementById('editorSpecialButton').addEventListener('click', () => {
+    const customVault = getCustomVault(editorState.slotIndex);
+    const currentIndex = Math.max(0, CUSTOM_VAULT_SPECIAL_LIST.findIndex((choice) => choice.id === customVault.specialId));
+    customVault.specialId = CUSTOM_VAULT_SPECIAL_LIST[(currentIndex + 1) % CUSTOM_VAULT_SPECIAL_LIST.length].id;
+    if (customVault.specialId === 'gravityWell') {
+      // The black hole sits in the middle, so anything already placed there has to go.
+      const isClearOfBlackHole = (placedItem) => Math.hypot((placedItem.x - 0.5) * hackRun.worldWidthUnits, (placedItem.y - 0.5) * hackRun.worldHeightUnits) >= 2.0;
+      for (const listName of ['coins', 'walls', 'bots', 'turrets', 'gates']) customVault[listName] = customVault[listName].filter(isClearOfBlackHole);
+    }
+    soundEffects.click();
+    markCustomVaultChanged(customVault);
+    refreshEditorOptionButtons();
+  });
+  document.getElementById('editorSpeedButton').addEventListener('click', () => {
+    const customVault = getCustomVault(editorState.slotIndex);
+    const currentIndex = Math.max(0, CUSTOM_VAULT_BOT_SPEED_LIST.findIndex((choice) => choice.id === customVault.botSpeedId));
+    customVault.botSpeedId = CUSTOM_VAULT_BOT_SPEED_LIST[(currentIndex + 1) % CUSTOM_VAULT_BOT_SPEED_LIST.length].id;
+    soundEffects.click();
+    markCustomVaultChanged(customVault);
+    refreshEditorOptionButtons();
+  });
+  // Two taps to clear, the same safety trick as the erase-my-game button.
+  document.getElementById('editorClearButton').addEventListener('click', () => {
+    if (!editorClearButtonIsArmed) {
+      editorClearButtonIsArmed = true;
+      document.getElementById('editorClearButton').textContent = 'TAP AGAIN TO CLEAR';
+      return;
+    }
+    saveData.customVaults[editorState.slotIndex] = createEmptyCustomVault();
+    debugLog('Custom vault cleared, slot', editorState.slotIndex);
+    markCustomVaultChanged(getCustomVault(editorState.slotIndex));
+    refreshEditorOptionButtons();
+    showEditorMessage('Vault cleared.');
+  });
+}
+
+/* ----- Where the vault is drawn in the builder, and turning a tap into a spot in the vault ----- */
+
+function getEditorArenaRectangle() {
+  const bottomBarBounds = document.getElementById('editorBottom').getBoundingClientRect();
+  const bottomBarTop = bottomBarBounds.height > 0 ? bottomBarBounds.top : canvasHeightCssPixels - 150;
+  const arenaTop = 62;
+  return { x: 8, y: arenaTop, width: canvasWidthCssPixels - 16, height: Math.max(80, bottomBarTop - arenaTop - 8) };
+}
+
+// The same math drawHackRun uses to fit the vault into its rectangle, so taps land exactly where things are drawn.
+function getEditorVaultTransform() {
+  const arena = getEditorArenaRectangle();
+  const pixelsPerUnit = Math.min(arena.width / hackRun.worldWidthUnits, arena.height / hackRun.worldHeightUnits);
+  return {
+    pixelsPerUnit: pixelsPerUnit,
+    originX: arena.x + (arena.width - hackRun.worldWidthUnits * pixelsPerUnit) / 2,
+    originY: arena.y + (arena.height - hackRun.worldHeightUnits * pixelsPerUnit) / 2,
+  };
+}
+
+function handleEditorTap(clientX, clientY) {
+  if (!editorState || !hackRun) return;
+  const vaultTransform = getEditorVaultTransform();
+  const tapWorldX = (clientX - vaultTransform.originX) / vaultTransform.pixelsPerUnit;
+  const tapWorldY = (clientY - vaultTransform.originY) / vaultTransform.pixelsPerUnit;
+  if (tapWorldX < 0 || tapWorldY < 0 || tapWorldX > hackRun.worldWidthUnits || tapWorldY > hackRun.worldHeightUnits) return;   // tapped outside the vault
+  if (editorState.selectedToolId === 'eraser') eraseEditorItemAt(tapWorldX, tapWorldY);
+  else placeEditorItem(editorState.selectedToolId, tapWorldX, tapWorldY);
+}
+
+function placeEditorItem(toolId, tapWorldX, tapWorldY) {
+  const customVault = getCustomVault(editorState.slotIndex);
+  const editorTool = EDITOR_TOOL_LIST.find((tool) => tool.id === toolId);
+  const worldWidthUnits = hackRun.worldWidthUnits;
+  const worldHeightUnits = hackRun.worldHeightUnits;
+  // Everything snaps to half-unit steps, which makes it easy to line things up neatly.
+  const snappedX = clampNumber(Math.round(tapWorldX * 2) / 2, 0.5, worldWidthUnits - 0.5);
+  const snappedY = clampNumber(Math.round(tapWorldY * 2) / 2, 0.5, worldHeightUnits - 0.5);
+
+  if (distanceBetween(snappedX, snappedY, hackRun.exit.x, hackRun.exit.y) < CUSTOM_VAULT_NO_BUILD_RADIUS_UNITS) { showEditorMessage('Too close to the start pad. Keep that spot clear!'); return; }
+  if (customVault.specialId === 'gravityWell' && distanceBetween(snappedX, snappedY, worldWidthUnits / 2, worldHeightUnits / 2) < 2.0) { showEditorMessage('Too close to the black hole!'); return; }
+  const targetList = customVault[editorTool.listName];
+  if (targetList.length >= editorTool.limit) { showEditorMessage('That is the most allowed in one vault (' + editorTool.limit + '). Erase one first.'); return; }
+
+  const placedX = snappedX / worldWidthUnits;
+  const placedY = snappedY / worldHeightUnits;
+  const isSpotTaken = (placedItem) => Math.hypot((placedItem.x - placedX) * worldWidthUnits, (placedItem.y - placedY) * worldHeightUnits) < 0.45;
+  if (targetList.some(isSpotTaken)) { showEditorMessage('There is already one right there.'); return; }
+
+  if (toolId === 'coin' || toolId === 'gem') {
+    customVault.coins.push({ x: placedX, y: placedY, isGem: toolId === 'gem' });
+  } else if (editorTool.listName === 'walls') {
+    customVault.walls.push({ x: placedX, y: placedY, widthUnits: editorTool.widthUnits, heightUnits: editorTool.heightUnits });
+  } else if (editorTool.listName === 'bots') {
+    if (toolId === 'boss' && customVault.bots.some((placedBot) => placedBot.kind === 'boss')) { showEditorMessage('One Warden is plenty!'); return; }
+    customVault.bots.push({ kind: toolId, x: placedX, y: placedY });
+  } else if (toolId === 'turret') {
+    customVault.turrets.push({ x: placedX, y: placedY });
+  } else if (editorTool.listName === 'gates') {
+    customVault.gates.push({ x: placedX, y: placedY, isVertical: toolId === 'gateTall' });
+  }
+  debugLog('Vault builder placed', toolId, 'at', snappedX, snappedY, '| list size now', targetList.length);
+  soundEffects.coin(1);
+  markCustomVaultChanged(customVault);
+}
+
+function eraseEditorItemAt(tapWorldX, tapWorldY) {
+  const customVault = getCustomVault(editorState.slotIndex);
+  const worldWidthUnits = hackRun.worldWidthUnits;
+  const worldHeightUnits = hackRun.worldHeightUnits;
+  // Walls are erased by tapping anywhere on them. Everything else is erased by tapping near its middle.
+  const wallIndex = customVault.walls.findIndex((placedWall) => Math.abs(placedWall.x * worldWidthUnits - tapWorldX) < placedWall.widthUnits / 2 + 0.25 && Math.abs(placedWall.y * worldHeightUnits - tapWorldY) < placedWall.heightUnits / 2 + 0.25);
+  let nearestListName = '';
+  let nearestIndex = -1;
+  let nearestDistance = 1.0;   // how close a tap has to be, in vault units
+  for (const listName of ['coins', 'bots', 'turrets', 'gates']) {
+    customVault[listName].forEach((placedItem, itemIndex) => {
+      const distanceToTap = distanceBetween(placedItem.x * worldWidthUnits, placedItem.y * worldHeightUnits, tapWorldX, tapWorldY);
+      if (distanceToTap < nearestDistance) { nearestDistance = distanceToTap; nearestListName = listName; nearestIndex = itemIndex; }
+    });
+  }
+  if (nearestIndex >= 0) customVault[nearestListName].splice(nearestIndex, 1);
+  else if (wallIndex >= 0) customVault.walls.splice(wallIndex, 1);
+  else { showEditorMessage('Nothing there to erase.'); return; }
+  debugLog('Vault builder erased from', nearestIndex >= 0 ? nearestListName : 'walls');
+  soundEffects.click();
+  markCustomVaultChanged(customVault);
+}
+
+// Drawn on top of the frozen vault preview: the keep-clear circle around the start pad.
+function drawEditorOverlay() {
+  if (editorPreviewSizeKey !== canvasWidthCssPixels + 'x' + canvasHeightCssPixels) rebuildEditorPreview();   // the window changed shape
+  const context = drawingContext;
+  const vaultTransform = getEditorVaultTransform();
+  const startScreenX = vaultTransform.originX + hackRun.exit.x * vaultTransform.pixelsPerUnit;
+  const startScreenY = vaultTransform.originY + hackRun.exit.y * vaultTransform.pixelsPerUnit;
+  context.strokeStyle = 'rgba(255, 201, 77, 0.55)';
+  context.lineWidth = 2;
+  context.setLineDash([6, 8]);
+  context.beginPath();
+  context.arc(startScreenX, startScreenY, CUSTOM_VAULT_NO_BUILD_RADIUS_UNITS * vaultTransform.pixelsPerUnit, 0, Math.PI * 2);
+  context.stroke();
+  context.setLineDash([]);
+  if (editorMessageHideAtSeconds > 0 && animationClockSeconds > editorMessageHideAtSeconds) {
+    document.getElementById('editorMessage').textContent = '';
+    editorMessageHideAtSeconds = 0;
+  }
+}
+
 function endHackRun(outcomeName) {
   const run = hackRun;
   if (!run || run.phase === 'ended') return;
@@ -2216,16 +2643,29 @@ function endHackRun(outcomeName) {
   const roboDogBonus = Math.floor(lootBeforeDogBonus * getRoboDogBonusFraction());
   const finalPayout = lootBeforeDogBonus + roboDogBonus;
 
-  saveData.money += finalPayout;
-  saveData.totalMoneyStolen += finalPayout;
-  saveData.hacksCompleted += 1;
-  saveData.bestSingleHackPayout = Math.max(saveData.bestSingleHackPayout, finalPayout);
+  // Vault Builder vaults are just for fun: no money, no stats, no stars. Otherwise a vault full of
+  // gems with no guards would be a free money machine and break the real game.
+  const isCustomVaultRun = Boolean(run.bank.isCustomVault);
+  if (!isCustomVaultRun) {
+    saveData.money += finalPayout;
+    saveData.totalMoneyStolen += finalPayout;
+    saveData.hacksCompleted += 1;
+    saveData.bestSingleHackPayout = Math.max(saveData.bestSingleHackPayout, finalPayout);
+  }
+  // What a custom vault does keep is the best escape time, so there is a score to beat.
+  const customVaultSecondsTaken = Math.max(0, run.traceElapsedSeconds + getTraceHeadStartSeconds());
+  let isNewCustomVaultBestTime = false;
+  if (isCustomVaultRun && didEscape) {
+    const customVault = getCustomVault(run.bank.customVaultSlotIndex);
+    if (customVault && (customVault.bestSeconds === null || customVaultSecondsTaken < customVault.bestSeconds)) { customVault.bestSeconds = customVaultSecondsTaken; isNewCustomVaultBestTime = true; }
+    debugLog('Custom vault escaped in', customVaultSecondsTaken.toFixed(1), 'seconds | new best:', isNewCustomVaultBestTime);
+  }
 
   // Stars: work out which ones this run earned, and remember which of those are brand new.
   const totalStarCountBeforeThisRun = getTotalStarCount();
-  const starsEarnedThisRun = { escaped: didEscape, cleanSweep: isCleanSweep, noHits: didEscape && run.hitsTaken === 0 };
-  if (!saveData.bankStars[run.bank.id]) saveData.bankStars[run.bank.id] = {};
-  const savedStarsForBank = saveData.bankStars[run.bank.id];
+  const starsEarnedThisRun = { escaped: didEscape && !isCustomVaultRun, cleanSweep: isCleanSweep && !isCustomVaultRun, noHits: didEscape && run.hitsTaken === 0 && !isCustomVaultRun };
+  if (!isCustomVaultRun && !saveData.bankStars[run.bank.id]) saveData.bankStars[run.bank.id] = {};
+  const savedStarsForBank = isCustomVaultRun ? {} : saveData.bankStars[run.bank.id];
   const newStarIds = STAR_LIST.filter((star) => starsEarnedThisRun[star.id] && !savedStarsForBank[star.id]).map((star) => star.id);
   for (const newStarId of newStarIds) savedStarsForBank[newStarId] = true;
   debugLog('Stars this run:', JSON.stringify(starsEarnedThisRun), '| new stars:', newStarIds.join(',') || 'none', '| hits taken', run.hitsTaken, '| best combo', run.bestComboCount, '| total stars', getTotalStarCount());
@@ -2262,12 +2702,19 @@ function endHackRun(outcomeName) {
   if (cleanSweepBonus > 0) addResultLine('Clean sweep bonus', '+' + formatMoney(cleanSweepBonus));
   if (lootDropped > 0) addResultLine('Dropped', '-' + formatMoney(lootDropped));
   if (roboDogBonus > 0) addResultLine('Robo-Dog Byte found', '+' + formatMoney(roboDogBonus));
-  addResultLine('YOU GET', formatMoney(finalPayout), 'is-total');
+  if (isCustomVaultRun) {
+    const customVault = getCustomVault(run.bank.customVaultSlotIndex);
+    if (didEscape) addResultLine(isNewCustomVaultBestTime ? 'Time (NEW BEST!)' : 'Time', customVaultSecondsTaken.toFixed(1) + 's');
+    if (customVault && customVault.bestSeconds !== null) addResultLine('Best time', customVault.bestSeconds.toFixed(1) + 's');
+    addResultLine('YOUR VAULT', 'JUST FOR FUN', 'is-total');
+  } else {
+    addResultLine('YOU GET', formatMoney(finalPayout), 'is-total');
+  }
 
   // Star badges: lit if this bank has the star (from this run or an earlier one), with a NEW! tag for fresh ones.
   const resultStarsElement = document.getElementById('resultStars');
   resultStarsElement.replaceChildren();
-  for (const star of STAR_LIST) {
+  for (const star of isCustomVaultRun ? [] : STAR_LIST) {
     const badgeElement = createElementWithText('div', 'star-badge' + (savedStarsForBank[star.id] ? ' is-earned' : '') + (newStarIds.includes(star.id) ? ' is-new' : ''));
     badgeElement.appendChild(createElementWithText('span', 'star-shape', '★'));
     badgeElement.appendChild(createElementWithText('span', '', star.label));
@@ -2295,7 +2742,16 @@ function endHackRun(outcomeName) {
 
 function returnToHideoutFromResult() {
   document.getElementById('resultModal').classList.remove('is-open');
+  const finishedRun = hackRun;
   hackRun = null;
+  if (finishedRun && finishedRun.bank.isCustomVault) {
+    // A test started inside the Vault Builder goes back to the builder. A PLAY from the bank list goes back to the list.
+    if (customVaultTestReturnsToEditor) { openVaultEditor(finishedRun.bank.customVaultSlotIndex); return; }
+    activePanelTabName = 'banks';
+    switchToScreen('hideout');
+    refreshHideoutScreen();
+    return;
+  }
   activePanelTabName = 'build';   // straight to the shop, because spending the loot is the fun part
   switchToScreen('hideout');
   refreshHideoutScreen();
@@ -2334,7 +2790,7 @@ function refreshHackHud(forceRefresh) {
 function drawHackRun() {
   const context = drawingContext;
   const run = hackRun;
-  const arena = getHackArenaRectangle();
+  const arena = currentScreenName === 'editor' ? getEditorArenaRectangle() : getHackArenaRectangle();   // the Vault Builder draws the same vault in a smaller space
   const pixelsPerUnit = Math.min(arena.width / run.worldWidthUnits, arena.height / run.worldHeightUnits);
   const worldPixelWidth = run.worldWidthUnits * pixelsPerUnit;
   const worldPixelHeight = run.worldHeightUnits * pixelsPerUnit;
@@ -2908,6 +3364,7 @@ function drawHackRun() {
 
 gameCanvas.addEventListener('pointerdown', (pointerEvent) => {
   ensureAudioContextStarted();
+  if (currentScreenName === 'editor') { handleEditorTap(pointerEvent.clientX, pointerEvent.clientY); pointerEvent.preventDefault(); return; }
   if (currentScreenName !== 'hack' || !hackRun || hackRun.phase === 'ended') return;
   touchJoystick.isActive = true;
   touchJoystick.pointerId = pointerEvent.pointerId;
@@ -2992,6 +3449,8 @@ document.getElementById('resetButton').addEventListener('click', () => {
   switchToScreen('title');
 });
 
+setUpEditorButtons();
+
 let previousFrameTimestampMs = 0;
 function runGameLoopFrame(frameTimestampMs) {
   // Clamp the time step so switching tabs and coming back does not teleport bots across the vault.
@@ -3002,6 +3461,9 @@ function runGameLoopFrame(frameTimestampMs) {
   if ((currentScreenName === 'hack' || currentScreenName === 'result') && hackRun) {
     updateHackRun(deltaSeconds);
     if (hackRun) { drawHackRun(); refreshHackHud(false); }
+  } else if (currentScreenName === 'editor' && hackRun) {
+    drawHackRun();
+    drawEditorOverlay();
   } else {
     drawingContext.fillStyle = '#0d0620';
     drawingContext.fillRect(0, 0, canvasWidthCssPixels, canvasHeightCssPixels);
